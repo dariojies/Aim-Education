@@ -4,6 +4,7 @@ import { useEnVivo } from '../envivo.js';
 import { fmtFecha } from '../fechas.js';
 import { FALTAS_PARA_LLAMAR } from '../../permisos.js';
 import { FormAvisoFalta, AvisoApuntado } from './AvisosFalta.jsx';
+import AdminBajas from './AdminBajas.jsx';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Faltas seguidas: para que secretaría vea qué alumnos llevan varias clases sin
@@ -17,7 +18,8 @@ import { FormAvisoFalta, AvisoApuntado } from './AvisosFalta.jsx';
 // días (#525), se apunta con sus fechas y mientras tanto ni se llama ni sale el
 // correo automático de faltas.
 // Y el resumen de un mes: cuántas faltas tiene cada alumno (sumando sus clases)
-// y quién no ha venido ningún día.
+// y quién no ha venido ningún día. Y las bajas con su cuestionario (AE-660, en
+// AdminBajas.jsx).
 // ─────────────────────────────────────────────────────────────────────────────
 
 const COLUMNAS = '1.4fr 1.1fr 110px 110px 1fr 1.5fr';
@@ -27,15 +29,16 @@ const pastilla = (activo) => ({
   background: activo ? 'var(--purple)' : 'transparent', color: activo ? '#fff' : 'var(--ink-2)',
 });
 
-export default function AdminFaltas({ onAbrirFicha }) {
+export default function AdminFaltas({ onAbrirFicha, showToast }) {
   const [pestana, setPestana] = useState('seguidas');
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'inline-flex', justifySelf: 'start', border: '1px solid var(--line)', borderRadius: 999, overflow: 'hidden', background: 'var(--bg-2)' }}>
         <button type="button" style={{ ...pastilla(pestana === 'seguidas'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('seguidas')}>Faltas seguidas</button>
         <button type="button" style={{ ...pastilla(pestana === 'mes'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('mes')}>Resumen del mes</button>
+        <button type="button" style={{ ...pastilla(pestana === 'bajas'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('bajas')}>Bajas</button>
       </div>
-      {pestana === 'seguidas' ? <FaltasSeguidas onAbrirFicha={onAbrirFicha} /> : <ResumenMes onAbrirFicha={onAbrirFicha} />}
+      {pestana === 'seguidas' ? <FaltasSeguidas onAbrirFicha={onAbrirFicha} /> : pestana === 'bajas' ? <AdminBajas onAbrirFicha={onAbrirFicha} showToast={showToast} /> : <ResumenMes onAbrirFicha={onAbrirFicha} />}
     </div>
   );
 }

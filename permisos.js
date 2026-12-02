@@ -211,6 +211,10 @@ export function permisosDe(rol) {
         // Poner tareas en «Mi día» de cualquiera del personal, sin ticket:
         // secretaría, la dirección y el Equipo IT (secretaría desde AE-662).
         asignarTareas: mandaAlMenos(rol, 'secretaria'),
+        // Bajas y su cuestionario (AE-660): secretaría y la dirección. La «causa
+        // identificada por AIM», solo la dirección.
+        bajas: mandaAlMenos(rol, 'secretaria'),
+        causaBajas: jefe,
         // Incidencias (#383): secretaría y dirección las ven todas; solo la
         // dirección las gestiona (responsable, fecha límite, resolverlas). El
         // resto ve las que ha escrito y las que tiene que resolver.

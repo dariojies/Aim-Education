@@ -35,6 +35,7 @@ import { crearSeo } from './seo.js';
 import { crearIndexNow } from './indexnow.js';
 import { estadoGoogle, cuentasDelDominio, prepararCuenta, passwordProvisional, csvGoogle } from './google-cuentas.js';
 import { crearAgrupaciones, crearTablasAgrupaciones } from './agrupaciones.js';
+import { crearBajas, crearTablasBajas } from './bajas.js';
 import { crearSustituciones, crearTablasSustituciones, SQL_SUSTITUYE } from './sustituciones.js';
 import { crearDisenos, crearTablasDisenos, disenosPorAprobar, revisionDeMisDisenos, mencionesDe } from './disenos.js';
 import { configurarDisenosServidor } from './disenos-servidor.js';
@@ -1995,6 +1996,8 @@ async function initDb() {
         await crearTablasEvaluacion(client);
         // Agrupaciones dentro de una clase (#441): subgrupos para ver la lista repartida.
         await crearTablasAgrupaciones(client);
+        // Fichas de baja con su cuestionario (AE-660, protocolo de fidelización).
+        await crearTablasBajas(client);
         // Fotos de Brickslab subidas desde el dispositivo (compartida con la app aim-bricks).
         await crearTablaImagenesBricks(client);
         await sembrarCategoriasIngles(client, AIM_CLUB_ID).catch(e => console.warn('[evaluación] categorías de inglés:', e.message));
@@ -5838,6 +5841,31 @@ app.get('/api/admin/disenos-equipo', authenticateSession, requireSeccion('grafic
 app.use(crearSustituciones({ pool, clubId: AIM_CLUB_ID, authenticateSession, requireAdmin, requireRol, rolEfectivo }).router);
 // Agrupaciones dentro de una clase (#441).
 app.use(crearAgrupaciones({ pool, authenticateSession, requireSeccion, grupoSuyo }).router);
+// Registro de bajas con su cuestionario (AE-660, protocolo de fidelización).
+app.use(crearBajas({
+    pool, clubId: AIM_CLUB_ID, authenticateSession, requirePermiso, permisos, sqlEsIndividual,
+    paginaCorreo: (...a) => paginaCorreo(...a), escHtml: (t) => escHtml(t),
+    firmar: async (texto) => firmaPreferencias(await secretoPreferencias(), texto),
+    // El correo con el enlace, a la familia (sin los correos internos de quien no tiene).
+    enviarCuestionario: async ({ baja, enlace, userId }) => {
+        if (!mailTransporter) return { status: 503, error: 'El correo de la web no está configurado.' };
+        const a = (await emailsFamilia(baja.student_id)).filter(e => !esCorreoInterno(e));
+        if (!a.length) return { status: 409, error: 'Esta familia no tiene correo: rellena el cuestionario durante la llamada.' };
+        const c = await correoSistema('cuestionario_baja', {
+            alumno: String(baja.alumno || '').split(' ')[0], actividad: baja.actividad, enlace: `${URL_PUBLICA_WEB}${enlace}`,
+        });
+        let estado = 'enviado', error = null;
+        try { await mailTransporter.sendMail({ from: `AIM Education <${process.env.EMAIL_USER}>`, replyTo: process.env.EMAIL_USER, to: a.join(','), ...c }); }
+        catch (e) { estado = 'error'; error = String(e.message || e).slice(0, 500); }
+        // En el historial de comunicaciones de la ficha del alumno.
+        await pool.query(
+            `INSERT INTO aim_comunicaciones (persona_id, destinatarios, asunto, cuerpo, plantilla, tipo, estado, error, enviado_por)
+             VALUES ($1, $2::text[], $3, $4, $5, 'cuestionario_baja', $6, $7, $8)`,
+            [baja.student_id, a, String(c.subject || '').slice(0, 200), String(c.text || '').slice(0, 8000), `baja:${baja.id}`, estado, error, userId]).catch(() => {});
+        if (estado === 'error') return { status: 502, error: `No se ha podido mandar el correo: ${error}` };
+        return { a };
+    },
+}).router);
 // Reportes (#416): cómo va el negocio, con las mismas cuentas en todas partes.
 app.use(crearReportes({ pool, clubId: AIM_CLUB_ID, authenticateSession, requirePermiso, candidatosGeneracion, mesesDeTemporada, sqlEsIndividual,
     empresa: () => EMPRESA_TICKET, prefijoSerie: (s) => FORMATO_NUMERACION[s]?.prefijo ?? null }).router);

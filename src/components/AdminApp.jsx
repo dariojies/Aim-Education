@@ -7298,7 +7298,7 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
           {ver("tienda") && <AdminTienda showToast={showToast} />}
           {ver("objetos") && <AdminObjetosPerdidos showToast={showToast} />}
           {ver("speaking") && <AdminSpeaking showToast={showToast} />}
-          {ver("faltas") && <AdminFaltas onAbrirFicha={abrirFicha} />}
+          {ver("faltas") && <AdminFaltas onAbrirFicha={abrirFicha} showToast={showToast} />}
           {/* Cambiar de pestaña cambia la dirección (sin dejar un paso más en el
               historial), y con ella la entrada marcada en el menú. */}
           {ver("comunicaciones") && <AdminComunicaciones showToast={showToast} onAbrirFicha={abrirFicha} pestana={pestanaCrm} onPestana={(p) => go(rutaDeSeccion('comunicaciones', p), { replace: true })} />}

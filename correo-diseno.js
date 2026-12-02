@@ -1057,6 +1057,19 @@ export const CORREOS_SISTEMA = {
             AUTO('valorar'),
         ]),
     },
+    cuestionario_baja: {
+        grupo: 'familias', nombre: 'Cuestionario de baja', cuando: 'Cuando secretaría lo manda desde Bajas, después de que un alumno deje una actividad. A la familia (y al alumno si tiene correo). Lleva el enlace al cuestionario, que se contesta sin iniciar sesión.',
+        asunto: '{alumno} deja {actividad}: ¿nos contáis por qué?',
+        variables: { alumno: { que: 'Nombre del alumno', ejemplo: 'Lucía' }, actividad: { que: 'La actividad que deja', ejemplo: 'Taekwon-Do' }, enlace: { que: 'Enlace al cuestionario', ejemplo: 'https://www.aimeducation.es/cuestionario-baja/12/abc' } },
+        automaticos: {},
+        obligatorio: [],
+        diseno: () => d([
+            T('Hola,'),
+            T('Sentimos que **{alumno}** deje **{actividad}**. Para seguir mejorando nos ayudaría mucho saber por qué. Son cuatro preguntas y solo la primera es obligatoria.'),
+            BTN([{ texto: 'Responder el cuestionario', url: '{enlace}', fondo: '', color: '#ffffff' }]),
+            T('Si preferís, también podéis contárnoslo por teléfono o respondiendo a este correo. ¡Gracias!'),
+        ]),
+    },
     ticket_plazo: {
         grupo: 'personal', nombre: 'Soporte: un ticket se acerca a su plazo o lo ha pasado', cuando: 'Cuando un ticket de una familia, de Learning Dungeon o de una guardería está a punto de pasar (o ha pasado) el plazo de primera respuesta o de resolución de su prioridad. A sus encargados (o al Equipo IT si no tiene). Una vez por aviso.',
         asunto: '{que}: ticket {numero} · {asunto}',
