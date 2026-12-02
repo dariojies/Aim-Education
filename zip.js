@@ -53,7 +53,12 @@ export function crearZip(salida) {
     const escribir = async (b) => {
         if (salida.destroyed) throw Object.assign(new Error('La descarga se ha cortado.'), { cortada: true });
         if (!salida.write(b)) {
-            await new Promise(ok => { salida.once('drain', ok); salida.once('close', ok); });
+            // Lo que llegue antes, y se quita el otro: si no, cada espera dejaba un
+            // 'close' colgado y con 11 Node avisaba de una fuga (AE-663).
+            await new Promise(ok => {
+                const listo = () => { salida.off('drain', listo); salida.off('close', listo); ok(); };
+                salida.once('drain', listo); salida.once('close', listo);
+            });
         }
     };
     return {

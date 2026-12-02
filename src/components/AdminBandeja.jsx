@@ -35,8 +35,11 @@ const VISTAS = {
 };
 const api = async (url, opts = {}) => {
   const r = await fetch(url, { credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(d?.error || `Error ${r.status}`);
+  // Una respuesta cortada a medias (pasa en Safari si se corta la conexión) no trae
+  // nada: mejor un aviso que dejar la pantalla rota (AE-661).
+  if (!d) throw new Error('No ha llegado la respuesta entera. Prueba otra vez.');
   return d;
 };
 const fechaLista = (iso) => {
@@ -224,7 +227,7 @@ function Reglas({ companeros, onCerrar, showToast }) {
   const [lista, setLista] = useState(null);
   const [remitente, setRemitente] = useState('');
   const [a, setA] = useState('');
-  const cargar = useCallback(() => api('/api/admin/bandeja/general/reglas').then(d => setLista(d.reglas)).catch(e => alert(e.message)), []);
+  const cargar = useCallback(() => api('/api/admin/bandeja/general/reglas').then(d => setLista(d.reglas || [])).catch(e => { alert(e.message); setLista(l => l || []); }), []);
   useEffect(() => { cargar(); }, [cargar]);
   async function crear() {
     try { await api('/api/admin/bandeja/general/reglas', { method: 'POST', body: { remitente, a } }); setRemitente(''); setA(''); showToast?.('Regla creada.'); cargar(); }
@@ -269,7 +272,7 @@ function Reglas({ companeros, onCerrar, showToast }) {
 // Los correos programados de un buzón (#338): cuándo salen y cancelarlos.
 function Programados({ buzon, showToast }) {
   const [lista, setLista] = useState(null);
-  const cargar = useCallback(() => api(`/api/admin/bandeja/${buzon}/programados`).then(d => setLista(d.programados)).catch(e => { alert(e.message); setLista([]); }), [buzon]);
+  const cargar = useCallback(() => api(`/api/admin/bandeja/${buzon}/programados`).then(d => setLista(d.programados || [])).catch(e => { alert(e.message); setLista([]); }), [buzon]);
   useEffect(() => { cargar(); }, [cargar]);
   async function cancelar(x) {
     if (!window.confirm(`¿Cancelar «${x.asunto}»? No saldrá.`)) return;
@@ -337,7 +340,7 @@ export default function AdminBandeja({ showToast, onAbrirFicha }) {
     api('/api/admin/bandeja/buzones').then(d => { setInfo(d); if (d.buzones[0]) setBuzon(d.buzones[0].id); }).catch(e => setInfo({ buzones: [], error: e.message }));
   }, []);
   const actual = info?.buzones.find(b => b.id === buzon);
-  const yo = info?.companeros.find(c => c.yo);
+  const yo = info?.companeros?.find(c => c.yo);
 
   // fresco: el botón ↻ (el servidor recuerda la lista unos segundos, #477).
   const cargar = useCallback(async (fresco = false) => {
@@ -345,7 +348,7 @@ export default function AdminBandeja({ showToast, onAbrirFicha }) {
     setError(null);
     try {
       const d = await api(`/api/admin/bandeja/${buzon}/mensajes?vista=${vista}&pagina=${pagina}&q=${encodeURIComponent(buscar)}${fresco === true ? '&fresco=1' : ''}`);
-      setLista(d.mensajes); setTotal(d.total);
+      setLista(Array.isArray(d.mensajes) ? d.mensajes : []); setTotal(d.total || 0);
     } catch (e) { setError(e.message); setLista([]); }
   }, [actual, buzon, vista, pagina, buscar]);
   useEffect(() => { setLista(null); cargar(); }, [cargar]);

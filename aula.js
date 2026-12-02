@@ -574,7 +574,8 @@ export function crearAula({ pool, authenticateSession, requireSeccion, permisos,
             if (!t) { res.destroy(); return; }
             const ini = n * TROZO;
             const trozo = t.datos.subarray(Math.max(0, desde - ini), Math.min(t.datos.length, hasta - ini + 1));
-            if (!res.write(trozo)) await new Promise(ok => res.once('drain', ok));
+            // Hasta que se pueda seguir o se cierre (si no, una descarga cortada se quedaba esperando).
+            if (!res.write(trozo)) await new Promise(ok => { const listo = () => { res.off('drain', listo); res.off('close', listo); ok(); }; res.once('drain', listo); res.once('close', listo); });
             if (res.destroyed) return;
         }
         res.end();

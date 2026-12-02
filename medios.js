@@ -212,7 +212,8 @@ export function crearMedios({ pool, authenticateSession, requireSeccion }) {
                 const t = (await pool.query(`SELECT substring(datos FROM $3::int FOR $4::int) AS d FROM aim_medios_trozos WHERE medio_id = $1 AND n = $2`,
                     [m.id, n, ini + 1, fin - ini + 1])).rows[0];
                 if (!t) break;
-                if (!res.write(t.d)) await new Promise(ok => res.once('drain', ok));
+                // Hasta que se pueda seguir o se cierre (si no, una descarga cortada se quedaba esperando).
+                if (!res.write(t.d)) await new Promise(ok => { const listo = () => { res.off('drain', listo); res.off('close', listo); ok(); }; res.once('drain', listo); res.once('close', listo); });
             }
             res.end();
         } catch (err) {

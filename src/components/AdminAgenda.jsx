@@ -477,7 +477,7 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
                         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
                             {editando.id ? 'Cambiar la tarea' : 'Nueva tarea'}
                         </h3>
-                        {/* Para quién: la dirección y el Equipo IT pueden ponérsela a cualquiera del personal. */}
+                        {/* Para quién: secretaría, la dirección y el Equipo IT pueden ponérsela a cualquiera del personal. */}
                         {!editando.id && datos?.puedeAsignar && (
                             <div className="field">
                                 <label>Para quién</label>

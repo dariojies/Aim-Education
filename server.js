@@ -4112,6 +4112,12 @@ app.put('/api/users/:id', authenticateSession, requirePermiso('editarAlumnos'), 
         await guardarPermisos(req, id, emailLower);
         res.json({ id, firstName, lastName, email, belt, isSuperAdmin });
     } catch (err) {
+        // El correo ya es de otra cuenta (AE-664): decir de quién, en vez de un error 500.
+        if (err.code === '23505' && /email/i.test(err.constraint || err.message)) {
+            const otro = (await pool.query(`SELECT name, surname FROM users WHERE LOWER(email) = $1 AND user_id <> $2 LIMIT 1`, [emailLower, id]).catch(() => ({ rows: [] }))).rows[0];
+            const quien = otro ? `${otro.name || ''} ${otro.surname || ''}`.trim() : '';
+            return res.status(409).json({ error: `Ese correo ya lo tiene otra cuenta${quien ? ` (${quien})` : ''}. Si es la misma persona, usa «Fusionar con otra ficha»; si no, pon otro correo.` });
+        }
         res.status(500).json({ error: err.message });
     }
 });
@@ -5416,11 +5422,11 @@ app.post('/api/me/tareas', authenticateSession, requireAdmin, async (req, res) =
     if (await fechaEnPasado(fecha)) return res.status(400).json({ error: 'Ese día ya ha pasado: pon la tarea para hoy o más adelante.' });
     const recurrencia = RECURRENCIAS.includes(req.body.recurrencia) ? req.body.recurrencia : null;
     const yo = req.userSession.userId;
-    // Para otro del personal (la dirección y el Equipo IT): va a su día.
+    // Para otro del personal (secretaría, la dirección y el Equipo IT): va a su día.
     const para = req.body.para && String(req.body.para) !== String(yo) ? String(req.body.para) : null;
     try {
         if (para) {
-            if (!permisos(req).asignarTareas) return res.status(403).json({ error: 'Las tareas a otros las ponen la dirección y el Equipo IT.' });
+            if (!permisos(req).asignarTareas) return res.status(403).json({ error: 'Las tareas a otros las ponen secretaría, la dirección y el Equipo IT.' });
             if (!/^[0-9a-f-]{36}$/i.test(para) || !(await pool.query(
                 `SELECT 1 FROM users u WHERE u.user_id = $1 AND u.club_id = $2 AND ${SQL_ES_PERSONAL('u')}`, [para, AIM_CLUB_ID])).rowCount) {
                 return res.status(400).json({ error: 'Las tareas se ponen al personal del club.' });

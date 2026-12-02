@@ -208,9 +208,9 @@ export function permisosDe(rol) {
         editarCambios: rol === 'equipo_it' || rol === 'superadmin',
         // Dar o quitar rangos del club (dueño del club y por encima).
         cambiarRangos: jefe,
-        // Poner tareas en «Mi día» de cualquiera del personal, sin ticket: la
-        // dirección y el Equipo IT.
-        asignarTareas: jefe,
+        // Poner tareas en «Mi día» de cualquiera del personal, sin ticket:
+        // secretaría, la dirección y el Equipo IT (secretaría desde AE-662).
+        asignarTareas: mandaAlMenos(rol, 'secretaria'),
         // Incidencias (#383): secretaría y dirección las ven todas; solo la
         // dirección las gestiona (responsable, fecha límite, resolverlas). El
         // resto ve las que ha escrito y las que tiene que resolver.
