@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { I } from './Icons.jsx';
 import { fmtFecha } from '../fechas.js';
+import { HistorialSeguimiento } from './AdminSeguimiento.jsx';
 import { MOTIVOS_BAJA, MOTIVOS_SECUNDARIOS, NOMBRE_MOTIVO_BAJA, CAUSAS_AIM, NOMBRE_CAUSA_AIM, PREGUNTAS_BAJA } from '../../motivos-baja.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -39,6 +40,7 @@ export default function AdminBajas({ onAbrirFicha, showToast }) {
   const [rellenar, setRellenar] = useState(null);
   const [causa, setCausa] = useState(null);
   const [ocupada, setOcupada] = useState(null);
+  const [verSeguimiento, setVerSeguimiento] = useState(null);
   const avisar = (t) => (showToast ? showToast(t) : window.alert(t));
 
   const cargar = useCallback((fresco = false) => llamar(`/api/admin/bajas${fresco ? '?fresco=1' : ''}`)
@@ -71,7 +73,7 @@ export default function AdminBajas({ onAbrirFicha, showToast }) {
 
   const tarjeta = (b) => (
     <TarjetaBaja key={b.id} b={b} ocupada={ocupada === b.id} puedeCausa={datos?.puedeCausa}
-      onAbrirFicha={onAbrirFicha} onEnviar={enviar} onRellenar={setRellenar} onDescartar={descartar} onCausa={setCausa} />
+      onAbrirFicha={onAbrirFicha} onEnviar={enviar} onRellenar={setRellenar} onDescartar={descartar} onCausa={setCausa} onSeguimiento={setVerSeguimiento} />
   );
 
   return (
@@ -106,13 +108,14 @@ export default function AdminBajas({ onAbrirFicha, showToast }) {
 
       {rellenar && <Cuestionario b={rellenar} onCerrar={() => setRellenar(null)}
         onGuardar={async (r) => { if (await accion(rellenar, `/api/admin/bajas/${rellenar.id}/respuestas`, r, 'Respuestas guardadas.')) setRellenar(null); }} />}
+      {verSeguimiento && <HistorialSeguimiento studentId={verSeguimiento.alumnoId} actividad={verSeguimiento.actividad} alumno={verSeguimiento.alumno} onCerrar={() => setVerSeguimiento(null)} />}
       {causa && <CausaAim b={causa} onCerrar={() => setCausa(null)}
         onGuardar={async (c) => { if (await accion(causa, `/api/admin/bajas/${causa.id}/causa`, c, 'Causa guardada.')) setCausa(null); }} />}
     </div>
   );
 }
 
-function TarjetaBaja({ b, ocupada, puedeCausa, onAbrirFicha, onEnviar, onRellenar, onDescartar, onCausa }) {
+function TarjetaBaja({ b, ocupada, puedeCausa, onAbrirFicha, onEnviar, onRellenar, onDescartar, onCausa, onSeguimiento }) {
   const e = ESTADOS[b.estado];
   const tels = (b.contactos || []).filter(c => c.telefono);
   return (
@@ -134,6 +137,12 @@ function TarjetaBaja({ b, ocupada, puedeCausa, onAbrirFicha, onEnviar, onRellena
         <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>Enviado el {fmtFecha(b.enviadoAt)}{b.enviadoA?.length ? ` a ${b.enviadoA.join(', ')}` : ''}{b.enviadoPor ? ` (por ${b.enviadoPor})` : ''}. Aún no han contestado.</div>
       )}
       {b.estado === 'respondida' && <Respuestas b={b} />}
+      {b.seguimiento && (
+        <div style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ color: 'var(--ink-2)' }}>Estuvo en seguimiento desde el {fmtFecha(b.seguimiento.abiertoAt)}: {b.seguimiento.contactos} contacto{Number(b.seguimiento.contactos) !== 1 ? 's' : ''} con la familia.</span>
+          <button type="button" className="btn btn-sm btn-outline" onClick={() => onSeguimiento(b)}>Ver el seguimiento</button>
+        </div>
+      )}
       {(b.causaAim || (puedeCausa && b.estado !== 'descartada')) && (
         <div style={{ fontSize: 13, padding: '8px 10px', borderRadius: 10, background: 'var(--bg-3)', border: '1px solid var(--line-2)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ flex: '1 1 200px' }}>

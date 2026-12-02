@@ -326,7 +326,7 @@ export default function PasarListaClases({ showToast, abrir = null }) {
             <button className="btn btn-sm btn-outline" onClick={imprimir} disabled={!alumnos.length}><I.Print /> Imprimir{ag.actual ? ' por subgrupos' : ''}</button>
             <button className="btn btn-sm btn-outline" onClick={() => setIncidencia(true)} title="Dejar registrado algo que ha pasado en esta clase">⚠️ Incidencia</button>
             <button className="btn btn-sm btn-outline" onClick={() => setAvisoSecre(true)} disabled={!alumnos.length}
-              title="Contar a secretaría que un alumno va a faltar, está enfermo o se ha lesionado, para que hable con la familia">📣 Avisar a secretaría</button>
+              title="Contar a secretaría que un alumno va a faltar, está enfermo, se ha lesionado o puede dejar la actividad, para que hable con la familia">📣 Avisar a secretaría</button>
           </div>
           {avisoSecre && (
             <FormAvisoSecretaria clase={clase} fecha={fecha} alumnos={alumnos} showToast={showToast} onCerrar={() => setAvisoSecre(false)} />
@@ -426,7 +426,7 @@ export default function PasarListaClases({ showToast, abrir = null }) {
 // faltar, que está enfermo, que se ha lesionado…) y a secretaría le sale en la
 // campanita y en Faltas, para que hable con la familia. No es el aviso de la
 // familia: el correo de faltas sigue saliendo hasta que secretaría lo confirme.
-const MOTIVOS_AVISO = [['falta', 'Va a faltar'], ['enfermo', 'Está enfermo'], ['lesion', 'Se ha lesionado'], ['otro', 'Otra cosa']];
+const MOTIVOS_AVISO = [['falta', 'Va a faltar'], ['enfermo', 'Está enfermo'], ['lesion', 'Se ha lesionado'], ['dejar', 'Puede dejar la actividad'], ['otro', 'Otra cosa']];
 function FormAvisoSecretaria({ clase, fecha, alumnos, showToast, onCerrar }) {
   const [quien, setQuien] = useState('');
   const [motivo, setMotivo] = useState('');

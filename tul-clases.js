@@ -161,7 +161,8 @@ async function aplicarCinturonTKD(db, studentId, levelOrder, levelName) {
 }
 
 // #638: lo que un profe puede contar de un alumno a secretaría.
-export const MOTIVOS_AVISO = { falta: 'Va a faltar', enfermo: 'Está enfermo', lesion: 'Se ha lesionado', otro: 'Otra cosa' };
+// «dejar» (AE-660): sale en Faltas › Seguimiento como alerta de posible baja.
+export const MOTIVOS_AVISO = { falta: 'Va a faltar', enfermo: 'Está enfermo', lesion: 'Se ha lesionado', dejar: 'Puede dejar la actividad', otro: 'Otra cosa' };
 const UUID_AVISO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function crearRouterTulClases({ pool, clubId, permisos, gruposDe, grupoSuyo, generarCargosDeMatricula, generarCargoInscripcion, debeInscripcion }) {

@@ -214,6 +214,8 @@ export function permisosDe(rol) {
         // Bajas y su cuestionario (AE-660): secretaría y la dirección. La «causa
         // identificada por AIM», solo la dirección.
         bajas: mandaAlMenos(rol, 'secretaria'),
+        // El panel de seguimiento preventivo del alumnado (AE-660): secretaría y dirección.
+        seguimiento: mandaAlMenos(rol, 'secretaria'),
         causaBajas: jefe,
         // Incidencias (#383): secretaría y dirección las ven todas; solo la
         // dirección las gestiona (responsable, fecha límite, resolverlas). El

@@ -36,6 +36,8 @@ import { crearIndexNow } from './indexnow.js';
 import { estadoGoogle, cuentasDelDominio, prepararCuenta, passwordProvisional, csvGoogle } from './google-cuentas.js';
 import { crearAgrupaciones, crearTablasAgrupaciones } from './agrupaciones.js';
 import { crearBajas, crearTablasBajas } from './bajas.js';
+import { crearSeguimiento, crearTablasSeguimiento } from './seguimiento.js';
+import { NOMBRE_OBSERVACION } from './seguimiento-comun.js';
 import { crearSustituciones, crearTablasSustituciones, SQL_SUSTITUYE } from './sustituciones.js';
 import { crearDisenos, crearTablasDisenos, disenosPorAprobar, revisionDeMisDisenos, mencionesDe } from './disenos.js';
 import { configurarDisenosServidor } from './disenos-servidor.js';
@@ -1998,6 +2000,8 @@ async function initDb() {
         await crearTablasAgrupaciones(client);
         // Fichas de baja con su cuestionario (AE-660, protocolo de fidelización).
         await crearTablasBajas(client);
+        // Seguimiento preventivo del alumnado (AE-660, prioridades 2 y 3).
+        await crearTablasSeguimiento(client);
         // Fotos de Brickslab subidas desde el dispositivo (compartida con la app aim-bricks).
         await crearTablaImagenesBricks(client);
         await sembrarCategoriasIngles(client, AIM_CLUB_ID).catch(e => console.warn('[evaluación] categorías de inglés:', e.message));
@@ -5841,6 +5845,11 @@ app.get('/api/admin/disenos-equipo', authenticateSession, requireSeccion('grafic
 app.use(crearSustituciones({ pool, clubId: AIM_CLUB_ID, authenticateSession, requireAdmin, requireRol, rolEfectivo }).router);
 // Agrupaciones dentro de una clase (#441).
 app.use(crearAgrupaciones({ pool, authenticateSession, requireSeccion, grupoSuyo }).router);
+// Seguimiento preventivo del alumnado (AE-660, prioridades 2 y 3).
+app.use(crearSeguimiento({
+    pool, clubId: AIM_CLUB_ID, authenticateSession, requirePermiso, sqlEsIndividual, FALTAS_PARA_LLAMAR,
+    rachasDeFaltas: (...a) => rachasDeFaltas(...a), llamadaDeFaltas: (...a) => llamadaDeFaltas(...a),
+}).router);
 // Registro de bajas con su cuestionario (AE-660, protocolo de fidelización).
 app.use(crearBajas({
     pool, clubId: AIM_CLUB_ID, authenticateSession, requirePermiso, permisos, sqlEsIndividual,
@@ -18937,11 +18946,11 @@ app.get('/api/admin/notificaciones', authenticateSession, requireAdmin, async (r
             fuente('Faltas', ['faltas:resto'], async () => {
                 const faltas = (await avisoCompartido('faltas', () => rachasDeFaltas({ minimo: FALTAS_PARA_LLAMAR }))).filter(f => f.llamar);
                 const l = faltas.slice(0, 10).map(f => ({
-                    tipo: 'faltas', destino: '/admin/faltas', n: f.racha, fecha: f.ultimaFalta,
+                    tipo: 'faltas', destino: '/admin/faltas?pestana=seguidas', n: f.racha, fecha: f.ultimaFalta,
                     clave: `faltas:${f.studentId}:${f.groupId}:${new Date(f.desde).toISOString().slice(0, 10)}`,
                     texto: `${f.alumno} lleva ${f.racha} faltas seguidas`, detalle: `${f.clase} · llamar a la familia`,
                 }));
-                if (faltas.length > 10) l.push({ tipo: 'faltas', destino: '/admin/faltas', n: faltas.length, clave: 'faltas:resto', texto: `Y ${faltas.length - 10} ${plural(faltas.length - 10, 'alumno', 'alumnos')} más con ${FALTAS_PARA_LLAMAR} o más faltas seguidas` });
+                if (faltas.length > 10) l.push({ tipo: 'faltas', destino: '/admin/faltas?pestana=seguidas', n: faltas.length, clave: 'faltas:resto', texto: `Y ${faltas.length - 10} ${plural(faltas.length - 10, 'alumno', 'alumnos')} más con ${FALTAS_PARA_LLAMAR} o más faltas seguidas` });
                 return l;
             });
         }
@@ -18952,12 +18961,12 @@ app.get('/api/admin/notificaciones', authenticateSession, requireAdmin, async (r
                 const avisos = await avisoCompartido('avisos_profes', () => avisosDeProfes({ soloPendientes: true }));
                 const QUE = { falta: 'va a faltar', enfermo: 'está enfermo', lesion: 'se ha lesionado' };
                 const l = avisos.slice(0, 10).map(a => ({
-                    tipo: 'faltas', destino: '/admin/faltas', fecha: a.at, clave: `aviso_profe:${a.id}`,
+                    tipo: 'faltas', destino: '/admin/faltas?pestana=seguidas', fecha: a.at, clave: `aviso_profe:${a.id}`,
                     prioridad: a.motivo === 'lesion' || a.motivo === 'enfermo' ? 1 : 2,
                     texto: QUE[a.motivo] ? `${a.alumno} ${QUE[a.motivo]}` : `Aviso sobre ${a.alumno}`,
                     detalle: [`${a.profe || 'Un profe'}${a.clase ? ` (${a.clase})` : ''}`, a.nota ? a.nota.slice(0, 90) : 'habla con la familia'].join(' · '),
                 }));
-                if (avisos.length > 10) l.push({ tipo: 'faltas', destino: '/admin/faltas', n: avisos.length, clave: 'avisos_profes:resto', texto: `Y ${avisos.length - 10} ${plural(avisos.length - 10, 'aviso', 'avisos')} más de los profes` });
+                if (avisos.length > 10) l.push({ tipo: 'faltas', destino: '/admin/faltas?pestana=seguidas', n: avisos.length, clave: 'avisos_profes:resto', texto: `Y ${avisos.length - 10} ${plural(avisos.length - 10, 'aviso', 'avisos')} más de los profes` });
                 return l;
             });
         }
@@ -23685,7 +23694,7 @@ app.use('/api/admin/brickslab', authenticateSession, requireSeccion('brickslab')
 // implicado (#401). Solo la dirección pone responsable y fecha límite (y cambia
 // los implicados); el responsable puede darla por resuelta.
 const SQL_INCIDENCIAS = `
-    SELECT i.id, i.texto, i.autor_id, i.group_id, i.clase_nombre, i.estado, i.responsable_id, i.resolucion,
+    SELECT i.id, i.texto, i.autor_id, i.group_id, i.clase_nombre, i.estado, i.seguimiento, i.responsable_id, i.resolucion,
            i.resuelta_at, i.created_at, to_char(i.fecha_limite, 'YYYY-MM-DD') AS limite,
            TRIM(CONCAT(a.name, ' ', COALESCE(a.surname, ''))) AS autor,
            TRIM(CONCAT(r.name, ' ', COALESCE(r.surname, ''))) AS responsable,
@@ -23698,6 +23707,8 @@ const SQL_INCIDENCIAS = `
     LEFT JOIN users rp ON rp.user_id = i.resuelta_por`;
 const mapIncidencia = (x) => ({
     id: x.id, texto: x.texto, fecha: x.created_at, estado: x.estado,
+    // Observación de «Seguimiento del interés y participación» (AE-660): no se resuelve.
+    seguimiento: x.seguimiento ? { tipo: x.seguimiento, nombre: NOMBRE_OBSERVACION[x.seguimiento] || 'Observación' } : null,
     autor: x.autor_id ? { id: x.autor_id, nombre: x.autor } : null,
     clase: x.group_id || x.clase_nombre ? { id: x.group_id, nombre: x.clase_nombre } : null,
     implicados: x.implicados || [],
@@ -23830,9 +23841,19 @@ app.post('/api/admin/incidencias', authenticateSession, requireSeccion('incidenc
             if (!clase) return res.status(400).json({ error: 'Esa clase no existe.' });
         }
         const validos = await implicadosValidos(b.implicados);
+        // Observación de seguimiento del interés y participación (AE-660): con su
+        // tipo y, como mínimo, un alumno. Va al panel de Seguimiento, no se resuelve.
+        const seguimiento = b.seguimiento ? String(b.seguimiento) : null;
+        if (seguimiento) {
+            if (!NOMBRE_OBSERVACION[seguimiento]) return res.status(400).json({ error: 'Elige qué has notado.' });
+            const alumnos = validos.length ? (await pool.query(
+                `SELECT 1 FROM users u WHERE u.user_id = ANY($1::uuid[]) AND ${sqlRango('u')} NOT IN ${ROLES_PERSONAL_SQL}`, [validos])).rowCount : 0;
+            if (!alumnos) return res.status(400).json({ error: 'Marca de qué alumno es la observación.' });
+        }
         const r = await pool.query(
-            `INSERT INTO aim_incidencias (texto, autor_id, group_id, clase_nombre, implicados) VALUES ($1, $2, $3, $4, $5::uuid[]) RETURNING *`,
-            [texto, req.userSession.userId, clase?.group_id || null, clase?.nombre || null, validos]);
+            `INSERT INTO aim_incidencias (texto, autor_id, group_id, clase_nombre, implicados, estado, seguimiento)
+             VALUES ($1, $2, $3, $4, $5::uuid[], $6, $7) RETURNING *`,
+            [texto, req.userSession.userId, clase?.group_id || null, clase?.nombre || null, validos, seguimiento ? 'seguimiento' : 'abierta', seguimiento]);
         const fila = (await pool.query(`${SQL_INCIDENCIAS} WHERE i.id = $1`, [r.rows[0].id])).rows[0];
         res.status(201).json({ success: true, incidencia: mapIncidencia(fila) });
         // Al personal implicado le llega un correo (y la campanita).
@@ -23872,6 +23893,7 @@ app.put('/api/admin/incidencias/:id', authenticateSession, requireSeccion('incid
             poner('implicados = ?::uuid[]', validos);
         }
         if (b.estado !== undefined) {
+            if (i.estado === 'seguimiento') return res.status(400).json({ error: 'Una observación de seguimiento no se resuelve: se atiende desde Faltas › Seguimiento.' });
             if (!['abierta', 'resuelta'].includes(b.estado)) return res.status(400).json({ error: 'Estado no válido.' });
             if (!gestiona && !(esResponsable && b.estado === 'resuelta')) return res.status(403).json({ error: 'Solo la dirección o quien la tiene encargada puede resolverla.' });
             poner('estado = ?', b.estado);

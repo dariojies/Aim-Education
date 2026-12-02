@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { I } from './Icons.jsx';
 import { fmtFechaHora } from '../fechas.js';
 import { NOMBRE_RANGO } from '../../permisos.js';
+import { OBSERVACIONES_SEGUIMIENTO } from '../../seguimiento-comun.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Incidencias (#383): lo que pasa en clase, en secretaría, con un pago… y hay que
@@ -16,7 +17,11 @@ import { NOMBRE_RANGO } from '../../permisos.js';
 const ESTADOS = {
   abierta: { label: 'Abierta', color: 'var(--orange)' },
   resuelta: { label: 'Resuelta', color: 'var(--teal)' },
+  // Observación de seguimiento del interés y participación (AE-660): no se
+  // resuelve aquí, la atiende secretaría desde Faltas › Seguimiento.
+  seguimiento: { label: 'Seguimiento', color: '#3E63DD' },
 };
+const ESTADO_DE_FILTRO = { abiertas: 'abierta', resueltas: 'resuelta', seguimiento: 'seguimiento' };
 const chip = (color, extra = {}) => ({ fontSize: 11, fontWeight: 800, color, background: `color-mix(in oklab, ${color} 13%, var(--bg-2))`, padding: '2px 8px', borderRadius: 6, whiteSpace: 'nowrap', ...extra });
 const campo = { fontFamily: 'inherit', fontSize: 14, padding: '9px 11px', borderRadius: 10, border: '1px solid var(--line)', background: 'var(--bg-3)', color: 'var(--ink)', width: '100%', boxSizing: 'border-box' };
 const hoyISO = () => new Date().toLocaleDateString('sv-SE');
@@ -35,6 +40,10 @@ async function api(url, opts = {}) {
 // a cualquiera se le busca por el nombre.
 export function FormIncidencia({ grupo = null, sugeridos: alumnosSugeridos = [], onCerrar, onGuardada, showToast }) {
   const [texto, setTexto] = useState('');
+  // Incidencia de siempre u observación de seguimiento de un alumno (AE-660).
+  const [tipo, setTipo] = useState('incidencia');
+  const [observacion, setObservacion] = useState('');
+  const esSeguimiento = tipo === 'seguimiento';
   const [implicados, setImplicados] = useState([]); // { id, nombre, rango? }
   const [grupoId, setGrupoId] = useState(grupo?.id || '');
   const [grupos, setGrupos] = useState([]);
@@ -64,8 +73,8 @@ export function FormIncidencia({ grupo = null, sugeridos: alumnosSugeridos = [],
   async function guardar() {
     setGuardando(true);
     try {
-      const d = await api('/api/admin/incidencias', { method: 'POST', body: { texto, implicados: implicados.map(x => x.id), groupId: grupoId || null } });
-      showToast?.('Incidencia registrada.');
+      const d = await api('/api/admin/incidencias', { method: 'POST', body: { texto, implicados: implicados.map(x => x.id), groupId: grupoId || null, seguimiento: esSeguimiento ? observacion : null } });
+      showToast?.(esSeguimiento ? 'Observación registrada: le llega a secretaría en Seguimiento.' : 'Incidencia registrada.');
       onGuardada?.(d.incidencia);
     } catch (e) { alert(e.message); }
     finally { setGuardando(false); }
@@ -77,16 +86,32 @@ export function FormIncidencia({ grupo = null, sugeridos: alumnosSugeridos = [],
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 2000, display: 'grid', placeItems: 'center', padding: 16 }}>
       <div style={{ background: 'var(--bg-2)', borderRadius: 16, width: 'min(640px, 100%)', maxHeight: '92vh', overflow: 'auto', padding: 20, display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <h2 style={{ margin: 0, fontSize: 18, flex: 1 }}>Registrar una incidencia</h2>
+          <h2 style={{ margin: 0, fontSize: 18, flex: 1 }}>{esSeguimiento ? 'Observación de seguimiento' : 'Registrar una incidencia'}</h2>
           <button type="button" className="icon-btn" onClick={onCerrar} aria-label="Cerrar"><I.X /></button>
         </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" className={`filter-pill ${!esSeguimiento ? 'is-active' : ''}`} onClick={() => setTipo('incidencia')}>Incidencia</button>
+          <button type="button" className={`filter-pill ${esSeguimiento ? 'is-active' : ''}`} onClick={() => setTipo('seguimiento')}>Seguimiento del interés y participación del alumno</button>
+        </div>
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)' }}>
-          Se guarda con la fecha de hoy y tu nombre{grupo ? <> y la clase <b>{grupo.nombre}</b></> : ''}. La ve la dirección, que puede encargársela a alguien, y también el personal que marques como implicado: le llega un aviso ahora y otro cuando se resuelva.
+          {esSeguimiento
+            ? <>Para contar que un alumno está perdiendo el interés, no participa, dice que lo quiere dejar… No es una incidencia disciplinaria ni una baja: le llega a secretaría en Faltas › Seguimiento, que lo revisa y, si hace falta, habla con la familia. Marca al alumno abajo.</>
+            : <>Se guarda con la fecha de hoy y tu nombre{grupo ? <> y la clase <b>{grupo.nombre}</b></> : ''}. La ve la dirección, que puede encargársela a alguien, y también el personal que marques como implicado: le llega un aviso ahora y otro cuando se resuelva.</>}
         </p>
+        {esSeguimiento && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>¿Qué has notado?</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {OBSERVACIONES_SEGUIMIENTO.map(([k, l]) => (
+                <button key={k} type="button" className={`filter-pill ${observacion === k ? 'is-active' : ''}`} onClick={() => setObservacion(k)} style={{ fontSize: 12.5 }}>{l}</button>
+              ))}
+            </div>
+          </div>
+        )}
         <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
-          ¿Qué ha pasado?
+          {esSeguimiento ? 'Cuéntalo' : '¿Qué ha pasado?'}
           <textarea autoFocus value={texto} onChange={e => setTexto(e.target.value)} rows={5} maxLength={4000} style={{ ...campo, resize: 'vertical', lineHeight: 1.5 }}
-            placeholder="Cuéntalo con detalle: qué pasó, cuándo y qué se hizo en el momento." />
+            placeholder={esSeguimiento ? 'Lo que has visto o te ha dicho: «lleva unas semanas sin ganas», «dice que en enero se apunta a fútbol»…' : 'Cuéntalo con detalle: qué pasó, cuándo y qué se hizo en el momento.'} />
         </label>
         {!grupo && (
           <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
@@ -98,7 +123,7 @@ export function FormIncidencia({ grupo = null, sugeridos: alumnosSugeridos = [],
           </label>
         )}
         <div style={{ display: 'grid', gap: 7 }}>
-          <span style={{ fontSize: 13, fontWeight: 700 }}>¿Quién está implicado? <span style={{ fontWeight: 400, color: 'var(--ink-3)', fontSize: 12 }}>(alumnos, familias, trabajadores…)</span></span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{esSeguimiento ? '¿De qué alumno?' : '¿Quién está implicado?'} <span style={{ fontWeight: 400, color: 'var(--ink-3)', fontSize: 12 }}>{esSeguimiento ? '(márcalo; puedes añadir a otros)' : '(alumnos, familias, trabajadores…)'}</span></span>
           {sugeridos.length > 0 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {sugeridos.map(p => (
@@ -134,7 +159,7 @@ export function FormIncidencia({ grupo = null, sugeridos: alumnosSugeridos = [],
         </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-outline" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="btn btn-primary" disabled={guardando || texto.trim().length < 3} onClick={guardar}>{guardando ? 'Guardando…' : 'Registrar'}</button>
+          <button type="button" className="btn btn-primary" disabled={guardando || texto.trim().length < 3 || (esSeguimiento && (!observacion || !implicados.some(p => p.rango === 'student' || !p.rango)))} onClick={guardar}>{guardando ? 'Guardando…' : 'Registrar'}</button>
         </div>
       </div>
     </div>
@@ -191,7 +216,7 @@ function EditarImplicados({ inc, onGuardar, onCancelar }) {
 
 // Filtros que pueden llegar en el enlace (de la campanita o de un correo).
 const FILTROS = ['todas', 'mias', 'escritas', 'implicado'];
-const ESTADOS_FILTRO = ['abiertas', 'resueltas', 'todas'];
+const ESTADOS_FILTRO = ['abiertas', 'resueltas', 'seguimiento', 'todas'];
 const filtroDe = (params) => (FILTROS.includes(params?.filtro) ? params.filtro : 'todas');
 // «Me implican» y «Escritas por mí» llegan también cuando se ha resuelto: ahí se
 // abre con todas, para que se vea. «Encargadas a mí», con las abiertas.
@@ -235,12 +260,12 @@ export default function AdminIncidencias({ showToast, enlace }) {
     if (!datos) return [];
     const n = q.trim().toLowerCase();
     return datos.incidencias.filter(i =>
-      (estado === 'todas' || (estado === 'abiertas' ? i.estado === 'abierta' : i.estado === 'resuelta'))
+      (estado === 'todas' || i.estado === ESTADO_DE_FILTRO[estado])
       && (filtro === 'todas' || (filtro === 'mias' ? i.responsable?.id === datos.yo
         : filtro === 'implicado' ? i.implicados.some(p => p.id === datos.yo) : i.autor?.id === datos.yo))
       && (!n || [i.texto, i.autor?.nombre, i.clase?.nombre, i.responsable?.nombre, i.resolucion, ...i.implicados.map(p => p.nombre)].some(v => (v || '').toLowerCase().includes(n))));
   }, [datos, estado, filtro, q]);
-  const cuantas = (e) => (datos?.incidencias || []).filter(i => (e === 'todas' ? true : e === 'abiertas' ? i.estado === 'abierta' : i.estado === 'resuelta')).length;
+  const cuantas = (e) => (datos?.incidencias || []).filter(i => e === 'todas' || i.estado === ESTADO_DE_FILTRO[e]).length;
 
   if (!datos) return <p style={{ color: 'var(--ink-3)', fontSize: 14 }}>Cargando…</p>;
   return (
@@ -257,7 +282,7 @@ export default function AdminIncidencias({ showToast, enlace }) {
       </div>
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {[['abiertas', 'Abiertas'], ['resueltas', 'Resueltas'], ['todas', 'Todas']].map(([k, l]) => (
+        {[['abiertas', 'Abiertas'], ['resueltas', 'Resueltas'], ['seguimiento', 'Seguimiento'], ['todas', 'Todas']].map(([k, l]) => (
           <button key={k} className={`filter-pill ${estado === k ? 'is-active' : ''}`} onClick={() => setEstado(k)}>{l} · {cuantas(k)}</button>
         ))}
         <span style={{ width: 1, height: 22, background: 'var(--line)', margin: '0 4px' }} />
@@ -280,6 +305,7 @@ export default function AdminIncidencias({ showToast, enlace }) {
           <div key={i.id} className="card" style={{ padding: 16, display: 'grid', gap: 10, borderLeft: `4px solid ${est.color}` }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={chip(est.color, { textTransform: 'uppercase' })}>{est.label}</span>
+              {i.seguimiento && <span style={chip('#3E63DD')}>{i.seguimiento.nombre}</span>}
               {i.clase && <span style={chip('var(--purple)')}>{i.clase.nombre}</span>}
               {vencida && <span style={chip('#E5484D')}>Fecha límite pasada</span>}
               {meImplica && <span style={chip('var(--ink-2)')}>Te implica</span>}
@@ -355,7 +381,7 @@ export default function AdminIncidencias({ showToast, enlace }) {
         );
       })}
 
-      {nueva && <FormIncidencia showToast={showToast} onCerrar={() => setNueva(false)} onGuardada={inc => { setNueva(false); setDatos(x => ({ ...x, incidencias: [inc, ...x.incidencias] })); setEstado('abiertas'); }} />}
+      {nueva && <FormIncidencia showToast={showToast} onCerrar={() => setNueva(false)} onGuardada={inc => { setNueva(false); setDatos(x => ({ ...x, incidencias: [inc, ...x.incidencias] })); setEstado(inc.estado === 'seguimiento' ? 'seguimiento' : 'abiertas'); }} />}
     </div>
   );
 }

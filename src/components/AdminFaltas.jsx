@@ -5,6 +5,7 @@ import { fmtFecha } from '../fechas.js';
 import { FALTAS_PARA_LLAMAR } from '../../permisos.js';
 import { FormAvisoFalta, AvisoApuntado } from './AvisosFalta.jsx';
 import AdminBajas from './AdminBajas.jsx';
+import AdminSeguimiento from './AdminSeguimiento.jsx';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Faltas seguidas: para que secretaría vea qué alumnos llevan varias clases sin
@@ -29,16 +30,22 @@ const pastilla = (activo) => ({
   background: activo ? 'var(--purple)' : 'transparent', color: activo ? '#fff' : 'var(--ink-2)',
 });
 
-export default function AdminFaltas({ onAbrirFicha, showToast }) {
-  const [pestana, setPestana] = useState('seguidas');
+const PESTANAS_FALTAS = ['seguimiento', 'seguidas', 'mes', 'bajas'];
+export default function AdminFaltas({ onAbrirFicha, showToast, enlace = null }) {
+  // Se abre en Seguimiento (AE-660); con ?pestana= (de la campanita), en la que toque.
+  const pedida = PESTANAS_FALTAS.includes(enlace?.params?.pestana) ? enlace.params.pestana : null;
+  const [pestana, setPestana] = useState(pedida || 'seguimiento');
+  useEffect(() => { if (pedida) setPestana(pedida); }, [pedida, enlace?.ruta]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'inline-flex', justifySelf: 'start', border: '1px solid var(--line)', borderRadius: 999, overflow: 'hidden', background: 'var(--bg-2)' }}>
+        <button type="button" style={{ ...pastilla(pestana === 'seguimiento'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('seguimiento')}>Seguimiento</button>
         <button type="button" style={{ ...pastilla(pestana === 'seguidas'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('seguidas')}>Faltas seguidas</button>
         <button type="button" style={{ ...pastilla(pestana === 'mes'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('mes')}>Resumen del mes</button>
         <button type="button" style={{ ...pastilla(pestana === 'bajas'), padding: '8px 16px', fontSize: 13 }} onClick={() => setPestana('bajas')}>Bajas</button>
       </div>
-      {pestana === 'seguidas' ? <FaltasSeguidas onAbrirFicha={onAbrirFicha} /> : pestana === 'bajas' ? <AdminBajas onAbrirFicha={onAbrirFicha} showToast={showToast} /> : <ResumenMes onAbrirFicha={onAbrirFicha} />}
+      {pestana === 'seguimiento' ? <AdminSeguimiento onAbrirFicha={onAbrirFicha} showToast={showToast} />
+        : pestana === 'seguidas' ? <FaltasSeguidas onAbrirFicha={onAbrirFicha} /> : pestana === 'bajas' ? <AdminBajas onAbrirFicha={onAbrirFicha} showToast={showToast} /> : <ResumenMes onAbrirFicha={onAbrirFicha} />}
     </div>
   );
 }
@@ -183,7 +190,7 @@ function FaltasSeguidas({ onAbrirFicha }) {
 // que es lo que frena el correo de faltas. Los atendidos se ven unos días más.
 const MOTIVO_PROFE = {
   falta: ['Va a faltar', 'var(--blue, #1e6fd9)'], enfermo: ['Está enfermo', 'var(--orange)'],
-  lesion: ['Se ha lesionado', 'var(--danger, #dc2626)'], otro: ['Otra cosa', 'var(--ink-2)'],
+  lesion: ['Se ha lesionado', 'var(--danger, #dc2626)'], dejar: ['Puede dejar la actividad', 'var(--danger, #dc2626)'], otro: ['Otra cosa', 'var(--ink-2)'],
 };
 const fmtCuando = (f) => new Date(f).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 async function atenderAvisoProfe(id, nota) {

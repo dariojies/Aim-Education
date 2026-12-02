@@ -137,6 +137,7 @@ export function crearBajas({ pool, clubId, authenticateSession, requirePermiso, 
         respondidoAt: b.respondido_at, registradoPor: b.registrado_por_nombre || null,
         causaAim: b.causa_aim, causaAimNota: b.causa_aim_nota, causaAimPor: b.causa_aim_por_nombre || null, causaAimAt: b.causa_aim_at,
         contactos: b.contactos || [],
+        seguimiento: b.seguimiento || null,
     });
     const SQL_LISTA = `
         SELECT b.*, TRIM(CONCAT(s.name, ' ', COALESCE(s.surname, ''))) AS alumno,
@@ -147,7 +148,14 @@ export function crearBajas({ pool, clubId, authenticateSession, requirePermiso, 
                COALESCE((SELECT json_agg(json_build_object('nombre', TRIM(CONCAT(f.name, ' ', COALESCE(f.surname, ''))), 'telefono', f.phone, 'email', f.email) ORDER BY f.name)
                          FROM users f WHERE f.user_id IN (SELECT familiar_id FROM aim_familias WHERE persona_id = b.student_id
                                                          UNION SELECT persona_id FROM aim_familias WHERE familiar_id = b.student_id
-                                                         UNION SELECT b.student_id)), '[]') AS contactos
+                                                         UNION SELECT b.student_id)), '[]') AS contactos,
+               -- Si estuvo en seguimiento (AE-660, prioridad 2), para verlo desde la baja.
+               (SELECT json_build_object('id', s.id, 'abiertoAt', s.abierto_at, 'estado', s.estado,
+                        'contactos', (SELECT COUNT(*) FROM aim_seguimiento_eventos e WHERE e.seguimiento_id = s.id AND e.tipo = 'contacto'))
+                FROM aim_seguimientos s
+                WHERE s.student_id = b.student_id AND s.actividad = b.actividad
+                  AND (s.abierto_at AT TIME ZONE 'Europe/Madrid')::date <= b.fecha_baja + 7
+                ORDER BY s.abierto_at DESC LIMIT 1) AS seguimiento
         FROM aim_bajas b
         JOIN users s ON s.user_id = b.student_id
         LEFT JOIN users ue ON ue.user_id = b.enviado_por
