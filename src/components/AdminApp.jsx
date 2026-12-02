@@ -5158,8 +5158,26 @@ function AdminBilling({ showToast, enlace }) {
     await api('/api/admin/billing/conceptos', { method: 'POST', body: JSON.stringify(body) }, 'Concepto asignado.');
   }
 
+  // El descuento del curso anterior (AE-659): si la ficha de esta temporada no
+  // tiene, se ofrece volver a ponerlo (aviso arriba, en la fila y al abrir la
+  // ficha). El «No» lo recuerda el servidor.
+  const [soloDtoAnterior, setSoloDtoAnterior] = useState(false);
+  const ofertaDto = (m) => (m?.anterior && !(Number(m.descuentoPct) > 0) ? m.anterior : null);
+  const descartarDtoAnterior = (m) => api(`/api/admin/billing/matriculas/${m.id}/descartar-anterior`, { method: 'POST' });
+  const pctTexto = (n) => `${String(Number(n)).replace('.', ',')} %`;
+  const fechaCorta = (f) => (f ? new Date(String(f).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES') : '');
+  // La misma fecha un año después (30/06/2027 → 30/06/2028); sin fecha, sin fecha.
+  const hastaSiguiente = (f) => { if (!f) return ''; const [y, mm, d] = String(f).slice(0, 10).split('-'); return `${Number(y) + 1}-${mm}-${d}`; };
+  const ponerDtoAnterior = (m) => api(`/api/admin/billing/matriculas/${m.id}`, { method: 'PUT', body: JSON.stringify({
+    ...m, alta: m.alta ? String(m.alta).slice(0, 10) : '', baja: m.baja ? String(m.baja).slice(0, 10) : '',
+    descuentoPct: m.anterior.pct, descuentoHasta: hastaSiguiente(m.anterior.hasta) }) }, `Descuento del ${pctTexto(m.anterior.pct)} puesto.`);
+  const conOferta = matriculas.filter(ofertaDto);
+  // Cuando ya no queda ninguno por repasar, vuelve a la lista entera.
+  useEffect(() => { if (soloDtoAnterior && !conOferta.length) setSoloDtoAnterior(false); }, [soloDtoAnterior, conOferta.length]);
+
   const fichasVisibles = matriculas.filter(m => {
     const q = fichaQ.trim().toLowerCase();
+    if (soloDtoAnterior && !ofertaDto(m)) return false;
     return !q || `${m.nombre} ${m.apellidos}`.toLowerCase().includes(q)
       || (m.claseNombre || '').toLowerCase().includes(q) || (m.actividad || '').toLowerCase().includes(q);
   });
@@ -5395,6 +5413,14 @@ function AdminBilling({ showToast, enlace }) {
               <input placeholder="Buscar por alumno o clase..." value={fichaQ} onChange={e => setFichaQ(e.target.value)} />
             </div>
           </div>
+          {conOferta.length > 0 && (
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 16px', borderRadius: 12, background: 'color-mix(in oklab, var(--orange) 12%, var(--bg-2))', border: '1px solid color-mix(in oklab, var(--orange) 35%, var(--line))' }}>
+              <span style={{ flex: '1 1 260px', fontSize: 14 }}>
+                <b>{conOferta.length} {conOferta.length === 1 ? 'alumno tenía' : 'alumnos tenían'} descuento en {conOferta[0]?.anterior.temporada || 'el curso pasado'}</b> y en esta temporada no. Decide si se lo volvéis a poner.
+              </span>
+              <button className="btn btn-sm btn-primary" onClick={() => setSoloDtoAnterior(v => !v)}>{soloDtoAnterior ? 'Ver todas las fichas' : 'Repasarlos'}</button>
+            </div>
+          )}
           {matriculas.length === 0 && (
             <div style={{ padding: 28, textAlign: 'center', background: 'var(--bg-2)', border: '1px dashed var(--line)', borderRadius: 14, color: 'var(--ink-3)', fontSize: 14 }}>
               Sin fichas en {activa.nombre}. La ficha dice que un alumno está en una clase — y con qué descuento.
@@ -5402,11 +5428,11 @@ function AdminBilling({ showToast, enlace }) {
           )}
           {fichasVisibles.length > 0 && (
             <div className="data-table">
-              <div className="data-table-head" style={{ gridTemplateColumns: '1.6fr 1.4fr 90px 1fr 80px' }}>
+              <div className="data-table-head" style={{ gridTemplateColumns: `1.6fr 1.4fr ${conOferta.length ? '170px' : '90px'} 1fr 80px` }}>
                 <span>Alumno</span><span>Clase</span><span>Dto.</span><span>Alta / Baja</span><span></span>
               </div>
               {fichasVisibles.map(m => (
-                <div key={m.id} className="data-table-row" style={{ gridTemplateColumns: '1.6fr 1.4fr 90px 1fr 80px', opacity: m.baja ? .5 : 1 }}>
+                <div key={m.id} className="data-table-row" style={{ gridTemplateColumns: `1.6fr 1.4fr ${conOferta.length ? '170px' : '90px'} 1fr 80px`, opacity: m.baja ? .5 : 1 }}>
                   <div>
                     <div className="pri">{m.nombre} {m.apellidos}</div>
                     <div className="sec">{m.email}</div>
@@ -5418,6 +5444,15 @@ function AdminBilling({ showToast, enlace }) {
                   <span style={{ fontWeight: 700, color: m.descuentoPct > 0 && !(m.descuentoHasta && String(m.descuentoHasta).slice(0, 7) < new Date().toLocaleDateString('sv-SE').slice(0, 7)) ? 'var(--teal)' : 'var(--ink-3)' }}>
                     {m.descuentoPct}%
                     {m.descuentoPct > 0 && m.descuentoHasta && <div className="sec" style={{ fontWeight: 400 }}>hasta {new Date(String(m.descuentoHasta).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES')}</div>}
+                    {ofertaDto(m) && (
+                      <div style={{ fontWeight: 400, marginTop: 4, display: 'grid', gap: 4, justifyItems: 'start' }}>
+                        <span className="sec" title={`En ${m.anterior.temporada}${m.anterior.hasta ? `, hasta el ${fechaCorta(m.anterior.hasta)}` : ''}`} style={{ color: 'var(--orange)', fontWeight: 700 }}>Tenía {pctTexto(m.anterior.pct)}</span>
+                        <span style={{ display: 'flex', gap: 6 }}>
+                          <button type="button" className="btn btn-sm btn-primary" style={{ padding: '3px 10px', fontSize: 12 }} disabled={saving} onClick={() => ponerDtoAnterior(m)}>Ponerlo</button>
+                          <button type="button" className="btn btn-sm btn-outline" style={{ padding: '3px 10px', fontSize: 12 }} disabled={saving} onClick={() => descartarDtoAnterior(m)}>No</button>
+                        </span>
+                      </div>
+                    )}
                   </span>
                   <span className="sec">
                     {m.alta ? String(m.alta).slice(0, 10) : '—'}{m.baja ? ` → baja ${String(m.baja).slice(0, 10)}` : ''}
@@ -5626,6 +5661,15 @@ function AdminBilling({ showToast, enlace }) {
               ) : (
                 <div style={{ background: 'var(--bg-3)', border: '1px solid var(--line-2)', borderRadius: 10, padding: '10px 14px', fontSize: 13 }}>
                   <b>{editFicha.claseNombre}</b>{editFicha.actividad ? ` · ${editFicha.actividad}` : ''}
+                </div>
+              )}
+              {!editFicha.esNueva && ofertaDto(editFicha) && (
+                <div style={{ display: 'grid', gap: 10, padding: '12px 14px', borderRadius: 12, background: 'color-mix(in oklab, var(--orange) 12%, var(--bg-2))', border: '1px solid color-mix(in oklab, var(--orange) 35%, var(--line))', fontSize: 13 }}>
+                  <span>En <b>{editFicha.anterior.temporada}</b> tenía un descuento del <b>{pctTexto(editFicha.anterior.pct)}</b>{editFicha.anterior.hasta ? ` hasta el ${fechaCorta(editFicha.anterior.hasta)}` : ''}. ¿Se lo volvéis a poner?</span>
+                  <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditFicha(f => ({ ...f, descuentoPct: f.anterior.pct, descuentoHasta: hastaSiguiente(f.anterior.hasta), anterior: null }))}>Sí, poner {pctTexto(editFicha.anterior.pct)}</button>
+                    <button type="button" className="btn btn-sm btn-outline" onClick={() => { const f = editFicha; setEditFicha(x => ({ ...x, anterior: null })); descartarDtoAnterior(f); }}>No</button>
+                  </span>
                 </div>
               )}
               <div className="field-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

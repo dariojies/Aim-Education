@@ -8191,19 +8191,33 @@ app.get('/api/admin/billing/matriculas', authenticateSession, requireAdmin, asyn
     if (temporadaId) { vals.push(temporadaId); where.push(`m.temporada_id = $${vals.length}`); }
     if (userId) { vals.push(userId); where.push(`m.user_id = $${vals.length}`); }
     try {
+        // El descuento que tenía en la temporada anterior (AE-659), en la misma clase
+        // o en la misma actividad, para ofrecer volver a ponerlo.
+        const previa = temporadaId ? (await pool.query(
+            `SELECT p.id, p.nombre FROM aim_temporadas p, aim_temporadas t
+             WHERE t.id = $1 AND p.id <> t.id AND p.created_at < t.created_at ORDER BY p.created_at DESC LIMIT 1`, [temporadaId])).rows[0] : null;
+        if (previa) vals.push(previa.id);
         const r = await pool.query(
-            `SELECT m.*, u.name, u.surname, u.email
+            `SELECT m.*, u.name, u.surname, u.email${previa ? ', ant.descuento_pct AS ant_pct, ant.descuento_hasta AS ant_hasta' : ''}
              FROM aim_matriculas m
              JOIN users u ON u.user_id = m.user_id
+             ${previa ? `LEFT JOIN LATERAL (
+                 SELECT pm.descuento_pct, pm.descuento_hasta FROM aim_matriculas pm
+                 WHERE pm.temporada_id = $${vals.length} AND pm.user_id = m.user_id AND pm.descuento_pct > 0
+                   AND (pm.clase_ref = m.clase_ref OR pm.actividad = m.actividad)
+                 ORDER BY (pm.clase_ref = m.clase_ref) DESC, pm.descuento_pct DESC LIMIT 1) ant ON TRUE` : ''}
              WHERE ${where.join(' AND ')}
              ORDER BY u.name, u.surname, m.clase_nombre`,
             vals
         );
+        const descartados = new Set(previa ? await dtoAnteriorDescartados() : []);
         res.set('Cache-Control', 'no-store');
         res.json(r.rows.map(m => ({
             id: m.id, userId: m.user_id, nombre: m.name, apellidos: m.surname, email: m.email,
             claseRef: m.clase_ref, claseOrigen: m.clase_origen, claseNombre: m.clase_nombre, actividad: m.actividad,
             temporadaId: m.temporada_id, descuentoPct: Number(m.descuento_pct), descuentoHasta: m.descuento_hasta, alta: m.alta, baja: m.baja,
+            anterior: m.ant_pct != null && !descartados.has(m.id)
+                ? { pct: Number(m.ant_pct), hasta: m.ant_hasta ? String(m.ant_hasta).slice(0, 10) : null, temporada: previa.nombre } : null,
         })));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -8245,6 +8259,28 @@ app.post('/api/admin/billing/matriculas', authenticateSession, requireAdmin, asy
         if (err.code === '22P02') return res.status(400).json({ error: 'Clase no válida.' });
         res.status(500).json({ error: err.message });
     }
+});
+
+// «No» al descuento del curso pasado (AE-659): esa ficha ya no lo ofrece. Va en
+// aim_ajustes (la lista de fichas descartadas), sin tocar la tabla de matrículas.
+async function dtoAnteriorDescartados() {
+    const v = (await pool.query(`SELECT valor FROM aim_ajustes WHERE clave = 'dto_curso_pasado_descartados'`)).rows[0]?.valor;
+    return Array.isArray(v) ? v.map(Number) : [];
+}
+app.post('/api/admin/billing/matriculas/:id/descartar-anterior', authenticateSession, requireAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Ficha no válida.' });
+    try {
+        if (!(await pool.query(`SELECT 1 FROM aim_matriculas WHERE id = $1`, [id])).rowCount) return res.status(404).json({ error: 'Esa ficha ya no existe.' });
+        // Solo las fichas que siguen existiendo: la lista no crece para siempre.
+        const lista = [...new Set([...(await dtoAnteriorDescartados()), id])];
+        const vivas = (await pool.query(`SELECT id FROM aim_matriculas WHERE id = ANY($1::int[])`, [lista])).rows.map(x => x.id);
+        await pool.query(
+            `INSERT INTO aim_ajustes (clave, valor, actualizado_at, actualizado_por) VALUES ('dto_curso_pasado_descartados', $1::jsonb, NOW(), $2)
+             ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_at = NOW(), actualizado_por = EXCLUDED.actualizado_por`,
+            [JSON.stringify(vivas), req.userSession.userId]);
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.put('/api/admin/billing/matriculas/:id', authenticateSession, requireAdmin, async (req, res) => {
