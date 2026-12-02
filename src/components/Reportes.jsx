@@ -3,6 +3,7 @@ import { useRouter } from '../App.jsx';
 import { AdminReportes } from './AdminTulClases.jsx';
 import { InformeBeneficios, InformeDesglosePersonas } from './InformesGastos.jsx';
 import BillingHacienda from './BillingHacienda.jsx';
+import InformeFidelizacion from './InformeFidelizacion.jsx';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Reportes (ticket #416): cómo va el negocio, todo en un sitio y ordenado, para
@@ -15,10 +16,11 @@ import BillingHacienda from './BillingHacienda.jsx';
 
 const PESTANAS = [
   ['resumen', 'Resumen'], ['ingresos', 'Ingresos'], ['cobros', 'Cobros y deudas'], ['gastos', 'Gastos y beneficio'],
-  ['prevision', 'Previsión'], ['alumnos', 'Alumnos y clases'], ['caja', 'Caja'], ['hacienda', 'Libro registro y prorrata'],
+  ['prevision', 'Previsión'], ['alumnos', 'Alumnos y clases'], ['bajas', 'Bajas y seguimiento'], ['caja', 'Caja'], ['hacienda', 'Libro registro y prorrata'],
 ];
-// Las que no van por el mes de arriba: traen sus datos y su periodo ellas mismas.
-const PROPIAS = ['alumnos', 'hacienda'];
+// Las que no van por el mes de arriba: traen sus datos y su periodo ellas mismas
+// («Bajas y seguimiento» parte del mes de arriba, pero lleva sus filtros).
+const PROPIAS = ['alumnos', 'hacienda', 'bajas'];
 const eur = (n) => Number(n || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eur0 = (n) => Number(n || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 const num = (n) => Number(n || 0).toLocaleString('es-ES');
@@ -81,7 +83,7 @@ function ReportesDireccion({ user, permisos, showToast, enlace }) {
           {enCurso ? `Hasta hoy · se compara con ${nombreMes(mover(mes, -1)).split(' ')[0].toLowerCase()} hasta el mismo día` : `Se compara con ${nombreMes(mover(mes, -1)).toLowerCase()}`}
         </span>
         <div style={{ flex: 1 }} />
-        {pestana !== 'alumnos' && <button className="btn btn-sm btn-outline" onClick={recargar} title="Volver a calcular">Actualizar</button>}
+        {!['alumnos', 'bajas'].includes(pestana) && <button className="btn btn-sm btn-outline" onClick={recargar} title="Volver a calcular">Actualizar</button>}
         <DescargarPdf mes={mes} />
       </div>}
 
@@ -93,6 +95,7 @@ function ReportesDireccion({ user, permisos, showToast, enlace }) {
       </div>
 
       {pestana === 'alumnos' ? <AdminReportes user={user} permisos={permisos} mes={mes} />
+        : pestana === 'bajas' ? <InformeFidelizacion mes={mes} />
         : pestana === 'hacienda' ? <BillingHacienda showToast={showToast} />
         : error ? <Aviso tipo="mal">{error} <button className="btn btn-sm btn-outline" onClick={recargar} style={{ marginLeft: 8 }}>Reintentar</button></Aviso>
           : !d ? <p style={{ color: 'var(--ink-3)', fontSize: 14 }}>Calculando…</p>

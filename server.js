@@ -37,6 +37,7 @@ import { estadoGoogle, cuentasDelDominio, prepararCuenta, passwordProvisional, c
 import { crearAgrupaciones, crearTablasAgrupaciones } from './agrupaciones.js';
 import { crearBajas, crearTablasBajas } from './bajas.js';
 import { crearSeguimiento, crearTablasSeguimiento } from './seguimiento.js';
+import { crearInformeFidelizacion } from './informe-fidelizacion.js';
 import { NOMBRE_OBSERVACION } from './seguimiento-comun.js';
 import { crearSustituciones, crearTablasSustituciones, SQL_SUSTITUYE } from './sustituciones.js';
 import { crearDisenos, crearTablasDisenos, disenosPorAprobar, revisionDeMisDisenos, mencionesDe } from './disenos.js';
@@ -5845,6 +5846,8 @@ app.get('/api/admin/disenos-equipo', authenticateSession, requireSeccion('grafic
 app.use(crearSustituciones({ pool, clubId: AIM_CLUB_ID, authenticateSession, requireAdmin, requireRol, rolEfectivo }).router);
 // Agrupaciones dentro de una clase (#441).
 app.use(crearAgrupaciones({ pool, authenticateSession, requireSeccion, grupoSuyo }).router);
+// Informe de bajas y seguimiento en Reportes (AE-660, prioridad 4).
+app.use(crearInformeFidelizacion({ pool, authenticateSession, requirePermiso }).router);
 // Seguimiento preventivo del alumnado (AE-660, prioridades 2 y 3).
 app.use(crearSeguimiento({
     pool, clubId: AIM_CLUB_ID, authenticateSession, requirePermiso, sqlEsIndividual, FALTAS_PARA_LLAMAR,

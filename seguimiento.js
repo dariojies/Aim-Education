@@ -41,6 +41,9 @@ export async function crearTablasSeguimiento(client) {
             cerrado_at TIMESTAMPTZ,
             updated_at TIMESTAMPTZ DEFAULT NOW()
         )`);
+    // El grupo y los profes que tenía al abrirlo (para el informe, prioridad 4).
+    await client.query(`ALTER TABLE aim_seguimientos ADD COLUMN IF NOT EXISTS grupos TEXT`);
+    await client.query(`ALTER TABLE aim_seguimientos ADD COLUMN IF NOT EXISTS profesores TEXT`);
     // Uno abierto como mucho por alumno y actividad.
     await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS ux_seguimiento_abierto ON aim_seguimientos (student_id, actividad) WHERE cerrado_at IS NULL`);
     await client.query(`
@@ -224,10 +227,18 @@ export function crearSeguimiento({ pool, clubId, authenticateSession, requirePer
     async function abrir(client, studentId, actividad, userId, alertas = []) {
         const r = await client.query(`SELECT * FROM aim_seguimientos WHERE student_id = $1 AND actividad = $2 AND cerrado_at IS NULL`, [studentId, actividad]);
         if (r.rows[0]) return r.rows[0];
+        // Sus grupos de esa actividad y sus profes, como están hoy.
+        const g = (await client.query(
+            `SELECT string_agg(DISTINCT g.name, ', ') AS grupos, string_agg(DISTINCT p.nombre, ', ') AS profes
+             FROM tul_group_students gs
+             JOIN tul_groups g ON g.group_id = gs.group_id
+             JOIN tul_activities a ON a.activity_id = g.activity_id
+             LEFT JOIN LATERAL (SELECT unnest(string_to_array(${SQL_PROFES('g')}, ', ')) AS nombre) p ON TRUE
+             WHERE gs.student_id = $1 AND a.club_id = $2 AND a.name = $3`, [studentId, clubId, actividad])).rows[0] || {};
         const n = await client.query(
-            `INSERT INTO aim_seguimientos (student_id, actividad, estado, alertas, abierto_por) VALUES ($1, $2, 'revisar', $3, $4)
+            `INSERT INTO aim_seguimientos (student_id, actividad, estado, alertas, abierto_por, grupos, profesores) VALUES ($1, $2, 'revisar', $3, $4, $5, $6)
              ON CONFLICT (student_id, actividad) WHERE cerrado_at IS NULL DO UPDATE SET updated_at = NOW() RETURNING *`,
-            [studentId, actividad, alertas, userId]);
+            [studentId, actividad, alertas, userId, g.grupos || null, g.profes || null]);
         return n.rows[0];
     }
     async function cambiarEstado(client, seg, estado, userId, observaciones = null) {
