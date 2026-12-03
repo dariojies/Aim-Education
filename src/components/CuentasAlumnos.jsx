@@ -18,36 +18,67 @@ const post = (url, cuerpo) => api(url, { method: 'POST', headers: { 'Content-Typ
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Las cartas, tres por folio, para recortar y dar a cada alumno (o a su familia).
+// Con la imagen de Aim: la franja del degradado, el logo y los colores de la
+// marca (se imprimen los fondos: print-color-adjust).
 export function imprimirCartas(filas, { conGoogle } = {}) {
   const w = window.open('', '_blank');
   if (!w) { alert('El navegador ha bloqueado la ventana. Permite las ventanas emergentes de esta web y vuelve a pulsar.'); return; }
+  const logo = `${window.location.origin}/src/brand/Aim_Horizontal.png`;
+  const pasos = [
+    'Entra en <b>www.aimeducation.es</b> y pulsa <b>Entrar</b>.',
+    'Escribe el usuario y la contraseña provisional, tal cual (mayúsculas incluidas).',
+    'Te pedirá una contraseña nueva: elige una que recuerdes y no se la digas a nadie.',
+  ];
   const carta = (f) => `
-    <section class="carta">
-      <h2>Acceso de ${esc(`${f.nombre} ${f.apellidos}`.trim())}</h2>
-      <table>
-        <tr><th>Usuario</th><td><b>${esc(f.email)}</b></td></tr>
-        <tr><th>Contraseña provisional</th><td><b class="clave">${esc(f.password)}</b></td></tr>
-      </table>
-      <ol>
-        <li>Entra en <b>www.aimeducation.es</b> y pulsa <b>Entrar</b>.</li>
-        <li>Escribe el usuario y la contraseña provisional, tal cual (mayúsculas incluidas).</li>
-        <li>Te pedirá una contraseña nueva: elige una que recuerdes y no se la digas a nadie.</li>
-      </ol>
-      ${conGoogle ? '<p class="nota">Es también tu cuenta de Google del club (Gmail, Drive…): la primera vez se entra con esta misma contraseña provisional y Google también pedirá cambiarla. En la web puedes entrar después con el botón «Entrar con Google».</p>' : ''}
-    </section>`;
-  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Accesos de los alumnos</title><style>
-    @page { size: A4; margin: 12mm; }
-    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #111; margin: 0; }
-    .carta { height: 86mm; box-sizing: border-box; padding: 6mm 4mm; border-bottom: 1px dashed #999; break-inside: avoid; }
-    .carta:nth-child(3n) { border-bottom: 0; break-after: page; }
-    h2 { font-size: 17px; margin: 0 0 8px; }
-    table { border-collapse: collapse; margin: 0 0 8px; font-size: 14px; }
-    th { text-align: left; font-weight: 600; color: #555; padding: 3px 14px 3px 0; }
-    td { padding: 3px 0; }
-    .clave { font-family: ui-monospace, Consolas, monospace; font-size: 16px; letter-spacing: .04em; }
-    ol { margin: 0 0 6px; padding-left: 20px; font-size: 12.5px; line-height: 1.45; }
-    .nota { font-size: 11.5px; color: #444; margin: 0; }
-  </style></head><body>${filas.map(carta).join('')}<script>window.onload = () => window.print();<\/script></body></html>`);
+    <section class="carta"><div class="tarjeta">
+      <div class="franja"></div>
+      <div class="cab"><img src="${logo}" alt="Aim Education"><div class="tit"><div class="eti">Tu acceso a la web</div><h2>${esc(`${f.nombre} ${f.apellidos}`.trim())}</h2></div></div>
+      <div class="cuerpo">
+        <div>
+          <div class="dato"><small>Usuario</small><div>${esc(f.email)}</div></div>
+          <div class="dato k"><small>Contraseña provisional</small><div class="clave">${esc(f.password)}</div></div>
+          ${conGoogle ? '<p class="nota">Es también tu cuenta de Google del club (Gmail, Drive…): la primera vez se entra con esta misma contraseña provisional y Google también pedirá cambiarla. En la web puedes entrar después con el botón «Entrar con Google».</p>' : ''}
+        </div>
+        <ol>${pasos.map(p => `<li><span>${p}</span></li>`).join('')}</ol>
+      </div>
+      <div class="pie">¿Algún problema para entrar? Pregunta en recepción o escribe a <b>info@aimeducation.es</b></div>
+    </div></section>`;
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Accesos de los alumnos</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@700;800&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet"><style>
+    @page { size: A4; margin: 10mm; }
+    * { box-sizing: border-box; }
+    html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: 'Montserrat', system-ui, sans-serif; color: #161616; margin: 0; }
+    b { font-weight: 700; }
+    .carta { height: 89mm; padding: 3mm 0; break-inside: avoid; position: relative; }
+    .carta + .carta { border-top: 1px dashed #b5b5b5; }
+    .carta + .carta::before { content: '✂'; position: absolute; top: -2.6mm; left: 3mm; font-size: 11px; color: #9a9a9a; background: #fff; padding: 0 3px; }
+    .carta:nth-child(3n) { break-after: page; }
+    .carta:nth-child(3n+1) { border-top: 0; }
+    .carta:nth-child(3n+1)::before { content: none; }
+    .tarjeta { height: 100%; border-radius: 5mm; overflow: hidden; border: 1px solid #E7E2D6; display: flex; flex-direction: column; background: #fff; }
+    .franja { background: linear-gradient(90deg, #5233A8 0%, #FF99D3 30%, #FFD526 60%, #21B668 100%); height: 2.2mm; }
+    .cab { display: flex; align-items: center; justify-content: space-between; gap: 4mm; padding: 3.5mm 6mm 1mm; }
+    .cab img { height: 11mm; }
+    .tit { text-align: right; }
+    .eti { font: 700 9px 'Plus Jakarta Sans', sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #5233A8; }
+    h2 { font: 800 17px 'Plus Jakarta Sans', sans-serif; margin: 1px 0 0; }
+    .cuerpo { display: grid; grid-template-columns: 1fr 1.08fr; gap: 6mm; padding: 2mm 6mm 0; flex: 1; }
+    .dato { background: #F6F4EF; border-radius: 3mm; padding: 2.2mm 3.5mm; margin-bottom: 2.2mm; border-left: 3px solid #5233A8; }
+    .dato.k { border-left-color: #21B668; }
+    .dato small { display: block; font-size: 9.5px; font-weight: 600; color: #76777E; text-transform: uppercase; letter-spacing: .08em; }
+    .dato div { font-size: 13.5px; font-weight: 700; word-break: break-all; margin-top: 1px; }
+    .dato .clave { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: .06em; font-size: 17px; color: #5233A8; }
+    ol { list-style: none; margin: 0; padding: 0; counter-reset: p; }
+    li { counter-increment: p; display: flex; gap: 2.5mm; font-size: 11.5px; line-height: 1.38; margin-bottom: 1.8mm; }
+    li::before { content: counter(p); flex: none; width: 5.4mm; height: 5.4mm; border-radius: 50%; color: #fff; font: 800 11px/5.4mm 'Plus Jakarta Sans', sans-serif; text-align: center; background: var(--c); }
+    li:nth-child(1) { --c: #5233A8; } li:nth-child(2) { --c: #FF4F15; } li:nth-child(3) { --c: #21B668; }
+    .nota { font-size: 10px; color: #45464A; line-height: 1.38; margin: 0; padding: 1.6mm 2.6mm; background: #EEF9FE; border-radius: 2.5mm; }
+    .pie { font-size: 9.5px; color: #76777E; padding: 1.6mm 6mm 2.6mm; }
+  </style></head><body>${filas.map(carta).join('')}<script>
+    // Se imprime cuando han llegado el logo y las letras (si tardan, a los 3 s igualmente).
+    window.onload = () => Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 3000))]).then(() => window.print());
+  <\/script></body></html>`);
   w.document.close();
 }
 
