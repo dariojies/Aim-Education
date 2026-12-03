@@ -3323,6 +3323,50 @@ app.post('/api/admin/usuarios/:id/password-provisional', authenticateSession, re
     }
 });
 
+// La carta de acceso de un alumno, por correo a su familia (madre, padre, tutores:
+// la ficha y sus familiares, sin el correo del club del alumno, que no puede abrir
+// sin la contraseña). Solo se manda la contraseña provisional que tiene puesta de
+// verdad (se comprueba con la de la base) y mientras siga sin cambiarla.
+app.post('/api/admin/usuarios/:id/carta-familia', authenticateSession, requireAdmin, async (req, res) => {
+    const rol = req.userSession?.rol;
+    if (!mandaAlMenos(rol, 'secretaria')) return res.status(403).json({ error: 'Solo secretaría y dirección.' });
+    if (!mailTransporter) return res.status(503).json({ error: 'El correo de la web no está configurado.' });
+    const password = String(req.body?.password || '');
+    try {
+        const u = (await pool.query(
+            `SELECT u.user_id, u.name, u.surname, u.email, u.username, u.password, u.requires_password_change, u.role, u.dev_role, ar.rango
+             FROM users u LEFT JOIN aim_rangos ar ON ar.user_id = u.user_id WHERE u.user_id = $1`, [req.params.id])).rows[0];
+        if (!u) return res.status(404).json({ error: 'Esa persona no existe.' });
+        if (!puedePonerPassword(rol, u)) return res.status(403).json({ error: 'No puedes mandar el acceso de esta persona.' });
+        if (!u.requires_password_change || !password || !(await bcrypt.compare(password, u.password || ''))) {
+            return res.status(409).json({ error: 'Esa ya no es su contraseña provisional (o ya la ha cambiado). Ponle otra y mándala entonces.' });
+        }
+        const propio = String(u.email || '').toLowerCase();
+        const a = [...new Set((await emailsFamilia(u.user_id)).map(e => String(e).trim().toLowerCase()))]
+            .filter(e => e && e !== propio && !esCorreoInterno(e) && !esDelDominio(e));
+        if (!a.length) return res.status(409).json({ error: 'Su familia no tiene ningún correo en la ficha. Imprime la carta y dásela en mano.' });
+        const usuario = correoVisible(u.email) || (usuarioValido(u.username) ? u.username : '');
+        const c = await correoSistema('acceso_alumno', {
+            alumno: `${u.name || ''} ${u.surname || ''}`.trim(), usuario, password,
+            google: req.body?.google ? 'Es también su cuenta de Google del club (Gmail, Drive…): la primera vez se entra con esta misma contraseña provisional y Google también pedirá cambiarla. En la web se puede entrar después con el botón «Entrar con Google».' : '',
+            enlace: `${URL_PUBLICA_WEB}/auth`,
+        });
+        let estado = 'enviado', error = null;
+        try { await mailTransporter.sendMail({ from: `AIM Education <${process.env.EMAIL_USER}>`, replyTo: process.env.EMAIL_USER, to: a.join(','), ...c }); }
+        catch (e) { estado = 'error'; error = String(e.message || e).slice(0, 500); }
+        // En el historial de comunicaciones de su ficha, sin la contraseña.
+        await pool.query(
+            `INSERT INTO aim_comunicaciones (persona_id, destinatarios, asunto, cuerpo, plantilla, tipo, estado, error, enviado_por)
+             VALUES ($1, $2::text[], $3, $4, 'acceso_alumno', 'acceso_alumno', $5, $6, $7)`,
+            [u.user_id, a, String(c.subject || '').slice(0, 200), `Carta de acceso con su usuario (${usuario}) y su contraseña provisional.`, estado, error, req.userSession.userId]).catch(() => {});
+        if (estado === 'error') return res.status(502).json({ error: `No se ha podido mandar el correo: ${error}` });
+        res.json({ success: true, a });
+    } catch (err) {
+        console.error('[enviar acceso]', err.message);
+        res.status(500).json({ error: 'No se ha podido mandar.' });
+    }
+});
+
 // La contraseña nueva, al entrar con una provisional.
 app.post('/api/password/nueva', authenticateSession, async (req, res) => {
     const password = String(req.body?.password || '');

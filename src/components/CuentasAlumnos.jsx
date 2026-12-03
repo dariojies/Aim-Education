@@ -111,6 +111,17 @@ export function PasswordProvisional({ persona, onCerrar, showToast }) {
   const [hecho, setHecho] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
+  const [envio, setEnvio] = useState(null); // null | 'enviando' | { a: [...] } | { error }
+
+  // La carta, por correo a la familia (no a su correo del club: no puede abrirlo sin ella).
+  async function mandarFamilia() {
+    setEnvio('enviando');
+    try {
+      const d = await post(`/api/admin/usuarios/${persona.id}/carta-familia`, { password: hecho.password, google: !!hecho.google });
+      setEnvio({ a: d.a || [] });
+      showToast?.('Carta mandada a la familia.');
+    } catch (e) { setEnvio({ error: e.message }); }
+  }
 
   async function poner() {
     setError('');
@@ -170,7 +181,14 @@ export function PasswordProvisional({ persona, onCerrar, showToast }) {
             </div>
             {hecho.google && <p style={{ ...aviso('--teal'), margin: '0 0 12px' }}>Cuenta de Google {hecho.google === 'creada' ? 'creada' : 'actualizada'} con la misma contraseña.</p>}
             {hecho.errorGoogle && <p style={{ ...aviso('--orange'), margin: '0 0 12px' }}>En la web ya vale, pero en Google no se ha podido: {hecho.errorGoogle}</p>}
+            {envio?.a && <p style={{ ...aviso('--teal'), margin: '0 0 12px' }}>Carta mandada a la familia: <b>{envio.a.join(', ')}</b>.</p>}
+            {envio?.error && <p role="alert" style={{ ...aviso('--orange'), margin: '0 0 12px' }}>{envio.error}</p>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              {hecho.usuario && !envio?.a && (
+                <button type="button" className="btn btn-outline btn-sm" disabled={envio === 'enviando'} onClick={mandarFamilia}>
+                  <I.Mail width={14} height={14} /> {envio === 'enviando' ? 'Mandando…' : 'Mandar la carta a la familia'}
+                </button>
+              )}
               {hecho.usuario && (
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => imprimirCartas([{ nombre: persona.firstName || '', apellidos: persona.lastName || '', email: hecho.usuario, password: hecho.password }], { conGoogle: !!hecho.google })}>
                   <I.Print width={14} height={14} /> Imprimir la carta

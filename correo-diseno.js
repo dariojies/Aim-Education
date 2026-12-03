@@ -563,6 +563,27 @@ export const CORREOS_SISTEMA = {
             PEQ('El enlace vale {dias} días y sirve una sola vez. Si no lo has pedido tú, no pasa nada: ignóralo y tu contraseña sigue siendo la misma.'),
         ]),
     },
+    acceso_alumno: {
+        grupo: 'familias', nombre: 'Acceso de un alumno (contraseña provisional)', cuando: 'Al pulsar «Mandar la carta a la familia» después de ponerle una contraseña provisional a un alumno. A los correos de su familia (no al correo del club del alumno, que sin la contraseña no puede abrir).',
+        asunto: 'Acceso de {alumno} a la web de AIM Education',
+        variables: {
+            alumno: { que: 'Nombre del alumno', ejemplo: 'Lucía' },
+            usuario: { que: 'Su usuario', ejemplo: 'lucia.perez@aimeducation.es' },
+            password: { que: 'Su contraseña provisional', ejemplo: 'Kx7-mapa-42' },
+            google: { que: 'La nota de su cuenta de Google (solo si la tiene)', ejemplo: 'Es también su cuenta de Google del club (Gmail, Drive…): la primera vez se entra con esta misma contraseña y Google también pedirá cambiarla.' },
+            enlace: { que: 'Enlace a la web', ejemplo: 'https://www.aimeducation.es/auth' },
+        },
+        obligatorio: ['usuario', 'password'],
+        diseno: () => d([
+            T('Hola,'),
+            T('Os mandamos el acceso de **{alumno}** a la web de AIM Education.'),
+            CAJA('**Usuario:** {usuario}\n**Contraseña provisional:** {password}', { fondo: '#f4f0ff', borde: '#5233A8' }),
+            T('1. Entrad en **www.aimeducation.es** y pulsad **Entrar**.\n2. Escribid el usuario y la contraseña provisional, tal cual (mayúsculas incluidas).\n3. La web pedirá una contraseña nueva: que elija una que recuerde y no se la diga a nadie.'),
+            CAJA('{google}', { siHay: 'google', fondo: '#eef9fe', borde: '#00BBF4' }),
+            BTN([{ texto: 'Entrar en la web', url: '{enlace}', fondo: '', color: '#ffffff' }]),
+            PEQ('La contraseña es provisional: deja de valer en cuanto se pone una nueva. Si tenéis algún problema para entrar, responded a este correo o preguntad en recepción.'),
+        ]),
+    },
     acceso_invitacion: {
         grupo: 'personal', nombre: 'Tu acceso a la web', cuando: 'Al pulsar «Enviar acceso» en la lista del personal: para que pongan su contraseña y puedan fichar y pasar lista.',
         asunto: 'Tu acceso a la web de AIM Education',
