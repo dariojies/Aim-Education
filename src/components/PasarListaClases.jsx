@@ -210,7 +210,7 @@ export default function PasarListaClases({ showToast, abrir = null }) {
     if (!clase || !alumnos.length) return;
     const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const fila = (a) => `
-      <tr><td>${esc(a.nombre)}</td><td>${esc(a.cinturon || '')}</td>
+      <tr><td>${esc(a.nombre)}${a.edad != null ? ` <span style="color:#777">(${a.edad} años)</span>` : ''}</td><td>${esc(a.cinturon || '')}</td>
       <td class="c">${a.status === 'present' ? '✓' : ''}</td>
       <td class="c">${a.status === 'late' ? '✓' : ''}</td>
       <td class="c">${a.status === 'absent' ? '✓' : ''}</td></tr>`;
@@ -498,8 +498,12 @@ function TarjetaAlumno({ a, onMarcar, onQuitarReserva }) {
   return (
     <div style={{ background: 'var(--bg-2)', border: `1px solid ${a.reservaId ? 'color-mix(in oklab, var(--purple) 35%, var(--line))' : 'var(--line)'}`, borderRadius: 12, padding: '10px 12px', display: 'grid', gap: 8 }}>
       <div>
-        <div style={{ fontWeight: a.cumpleHoy ? 800 : 700, fontSize: 13, color: a.cumpleHoy ? COLOR_CUMPLE : (a.status === 'absent' ? 'var(--ink-3)' : 'var(--ink)'), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {a.cumpleHoy && <span title="¡Hoy es su cumpleaños!" style={{ marginRight: 3 }}>👑</span>}{a.nombre}{a.cumpleHoy && ' 🎂'}
+        {/* La edad, siempre a la vista: si el nombre es largo, se recorta el nombre. */}
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0, fontWeight: a.cumpleHoy ? 800 : 700, fontSize: 13, color: a.cumpleHoy ? COLOR_CUMPLE : (a.status === 'absent' ? 'var(--ink-3)' : 'var(--ink)') }}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+            {a.cumpleHoy && <span title="¡Hoy es su cumpleaños!" style={{ marginRight: 3 }}>👑</span>}{a.nombre}{a.cumpleHoy && ' 🎂'}
+          </span>
+          {a.edad != null && <span style={{ flex: 'none', fontWeight: 600, fontSize: 11.5, color: a.cumpleHoy ? COLOR_CUMPLE : 'var(--ink-3)' }}>· {a.edad} {a.edad === 1 ? 'año' : 'años'}</span>}
         </div>
         {a.cinturon && <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{a.cinturon}</div>}
         {/* Fotos y redes (ticket #170): quien hace fotos en clase lo ve aquí. */}

@@ -1151,6 +1151,9 @@ export function crearRouterTulClases({ pool, clubId, permisos, gruposDe, grupoSu
                         (u.birthday IS NOT NULL
                          AND EXTRACT(MONTH FROM u.birthday) = EXTRACT(MONTH FROM $2::date)
                          AND EXTRACT(DAY FROM u.birthday) = EXTRACT(DAY FROM $2::date)) AS "cumpleHoy",
+                        -- Los años que tiene el día que se pasa lista (al lado del nombre).
+                        CASE WHEN u.birthday IS NOT NULL AND u.birthday <= $2::date
+                             THEN EXTRACT(YEAR FROM age($2::date, u.birthday))::int END AS edad,
                         -- Salud (ticket #254): un solo campo, a la vista del profe.
                         NULLIF(sa.notas, '') AS salud,
                         -- Si puede salir en fotos y redes (ticket #170).
