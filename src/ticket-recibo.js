@@ -162,9 +162,17 @@ export function htmlTicketRecibo(t) {
 // LARGO_MAX_HOJA_MM, se parte en varias, siempre entre una línea y la siguiente
 // (nunca a mitad de una), cada una del largo justo de lo suyo: en el rollo salen
 // seguidas. Mete cada trozo en un <section class="hoja"> y devuelve sus largos en mm.
+//
+// Las hojas van pegadas (dic. 2026): salía un hueco a mitad del recibo, porque
+// cada hoja llevaba su margen de arriba y de abajo (2 + 4 mm) y su largo se
+// redondeaba hacia arriba hasta 2 mm más. Ahora solo la primera lleva el margen
+// de arriba y solo la última el de abajo, y cada hoja mide lo justo (en décimas
+// de mm): donde se parte no queda papel en blanco.
 export const LARGO_MAX_HOJA_MM = 150;
 const PX_POR_MM = 96 / 25.4;
-const RELLENO_HOJA_MM = 6;   // 2 mm arriba y 4 mm abajo, como antes
+const ARRIBA_MM = 2, ABAJO_MM = 4;
+const RELLENO_HOJA_MM = ARRIBA_MM + ABAJO_MM;
+const decimas = (mm) => Math.ceil(mm * 10) / 10;
 export function partirEnHojas(doc) {
   const body = doc.body, win = doc.defaultView;
   const piezas = [...body.children].filter(el => !['STYLE', 'SCRIPT'].includes(el.tagName));
@@ -185,21 +193,31 @@ export function partirEnHojas(doc) {
     g.els.push(el); g.abajo = Math.max(g.abajo, c.abajo);
   }
   if (g) grupos.push(g);
+  // Cada hoja empieza justo donde acaba la anterior (de lo alto de un trozo a lo
+  // alto del siguiente): así no se pierde ni se repite nada al partir.
+  const ultima = grupos.length - 1;
   return grupos.map((gr, i) => {
     const s = doc.createElement('section');
     s.className = `hoja hoja${i}`;
     body.insertBefore(s, gr.els[0]);
     for (const el of gr.els) s.appendChild(el);
-    return Math.ceil((gr.abajo - gr.arriba) / PX_POR_MM) + RELLENO_HOJA_MM + 1;
+    const hasta = i < ultima ? grupos[i + 1].arriba : gr.abajo;
+    // Un pelín de holgura (medio mm donde se parte, uno al final): si la página
+    // se queda corta por una décima, Chrome abre otra casi vacía y eso sí es un hueco.
+    return decimas((hasta - gr.arriba) / PX_POR_MM + (i === 0 ? ARRIBA_MM : 0) + (i === ultima ? ABAJO_MM + 1 : 0.5));
   });
 }
-// El CSS de esas hojas: cada una, una página de su largo (páginas con nombre).
+// El CSS de esas hojas: cada una, una página de su largo (páginas con nombre),
+// con el margen de arriba solo en la primera y el de abajo solo en la última.
 export function cssHojas(largos) {
   const max = Math.max(...largos);
   return `@page { size: ${ANCHO_PAPEL_MM}mm ${max}mm; margin: 0; }
     body { padding: 0 1mm !important; }
-    .hoja { padding: 2mm 0 4mm; }
+    .hoja { padding: 0; }
+    .hoja:first-child { padding-top: ${ARRIBA_MM}mm; }
+    .hoja:last-child { padding-bottom: ${ABAJO_MM}mm; }
     .hoja:not(:last-child) { break-after: page; }
+    .hoja > :first-child { margin-top: 0; }
     ${largos.map((mm, i) => `@page h${i} { size: ${ANCHO_PAPEL_MM}mm ${mm}mm; margin: 0; } .hoja${i} { page: h${i}; }`).join('\n    ')}`;
 }
 
