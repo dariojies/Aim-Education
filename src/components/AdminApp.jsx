@@ -39,6 +39,7 @@ import FichaComunicaciones from './FichaComunicaciones.jsx';
 import AdminObjetosPerdidos from './AdminObjetosPerdidos.jsx';
 import AdminSpeaking from './AdminSpeaking.jsx';
 import AdminFaltas from './AdminFaltas.jsx';
+import AdminClub from './AdminClub.jsx';
 import AdminComunicaciones from './AdminComunicaciones.jsx';
 import AdminResumen from './AdminResumen.jsx';
 import AdminRangosPermisos from './AdminRangosPermisos.jsx';
@@ -105,6 +106,7 @@ function sectionLabel(id, pestana) {
     pasarlista: "Pasar lista",
     reportes: "Reportes",
     payments: "Gastos",
+    club: "Club deportivo",
     news: "Noticias",
     events: "Eventos",
     camp: "Campamento",
@@ -2940,6 +2942,7 @@ function AdminEvents({ showToast, permisos = {} }) {
       endDate: ev.endDate ? String(ev.endDate).slice(0, 10) : '',
       time: ev.time || '', endTime: ev.endTime || '', venue: ev.venue || '', price: ev.price || '', activity: ev.activity || 'general', posterUrl: ev.posterUrl || '',
       precio: ev.precio ?? '', precioSocio: ev.precioSocio ?? '', docenteId: ev.docenteId || null,
+      clubDeportivo: !!ev.clubDeportivo,
       // Programado (#338): solo si aún no ha llegado su hora.
       programar: !!(ev.publicarAt && new Date(ev.publicarAt) > new Date()),
       publicarAt: ev.publicarAt && new Date(ev.publicarAt) > new Date() ? aLocalInput(ev.publicarAt) : '',
@@ -3381,6 +3384,13 @@ function AdminEvents({ showToast, permisos = {} }) {
                 <span style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: -6 }}>
                   Quien se apunta desde su cuenta paga el importe de socios. Sin IVA: la enseñanza está exenta.
                 </span>
+                {/* Torneos, exámenes… del club deportivo: la inscripción se paga al club, no a Aim. */}
+                {!editing._solicitud && (
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!editing.clubDeportivo} onChange={e => setEditing({ ...editing, clubDeportivo: e.target.checked })} style={{ marginTop: 2 }} />
+                    <span><b>Es del club deportivo</b> (torneo, examen…): la inscripción se paga al club, en su página o con su datáfono, sin factura de Aim.</span>
+                  </label>
+                )}
               </div>
               {/* Vacío significa el local del club, que es donde se hace casi todo. */}
               <div className="field">
@@ -3633,7 +3643,8 @@ function BillingTPV({ showToast }) {
   }
 
   useEffect(() => {
-    fetch('/api/admin/billing/precios', { credentials: 'include' }).then(r => r.ok ? r.json() : []).then(setPrecios).catch(() => { });
+    // Lo del club deportivo no se vende aquí: se cobra en Facturación › Club deportivo.
+    fetch('/api/admin/billing/precios', { credentials: 'include' }).then(r => r.ok ? r.json() : []).then(ps => setPrecios(ps.filter(p => !p.clubDeportivo))).catch(() => { });
     fetch('/api/admin/billing/actividades', { credentials: 'include' }).then(r => r.ok ? r.json() : []).then(d => setActividades(Array.isArray(d) ? d : [])).catch(() => { });
   }, []);
 
@@ -3935,6 +3946,12 @@ function BillingTPV({ showToast }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.7fr) minmax(240px, 1fr)', gap: 16, alignItems: 'start' }}>
             {/* Líneas */}
             <div style={{ display: 'grid', gap: 8 }}>
+              {cesta.clubPendiente && (
+                <div style={{ padding: '10px 14px', borderRadius: 12, fontSize: 13, background: 'color-mix(in oklab, var(--purple) 8%, var(--bg-2))', border: '1px solid color-mix(in oklab, var(--purple) 30%, transparent)' }}>
+                  <b>Del club deportivo: {cesta.clubPendiente.n} pendiente{cesta.clubPendiente.n === 1 ? '' : 's'} ({eur(cesta.clubPendiente.total)})</b> · {cesta.clubPendiente.conceptos.join(', ')}.
+                  {' '}Se cobra{cesta.clubPendiente.n === 1 ? '' : 'n'} aparte, con el datáfono del club, en <b>Facturación › Club deportivo</b>.
+                </div>
+              )}
               {cesta.cargos.length === 0 && extras.length === 0 && (
                 <div style={{ padding: 20, background: 'var(--bg-2)', border: '1px dashed var(--line)', borderRadius: 14, color: 'var(--ink-3)', fontSize: 14, display: 'grid', gap: 8 }}>
                   <div style={{ fontWeight: 700, color: 'var(--ink-2)' }}>Esta familia no tiene cargos pendientes.</div>
@@ -5259,7 +5276,7 @@ function AdminBilling({ showToast, enlace }) {
                 <div key={p.concepto} className="data-table-row" style={{ gridTemplateColumns: '1.5fr 95px 100px 70px 150px 85px 70px', opacity: p.activo ? 1 : .5 }}>
                   <div>
                     <div className="pri">{p.descripcion}</div>
-                    <div className="sec">{p.concepto}</div>
+                    <div className="sec">{p.concepto}{p.clubDeportivo && <b style={{ color: 'var(--purple)', marginLeft: 6 }}>· Club deportivo</b>}</div>
                   </div>
                   <span style={{ fontSize: 12 }}>{p.tipo}</span>
                   <span style={{ fontWeight: 700 }} title={p.ivaPct > 0 ? `Con IVA: ${eur(conIvaCatalogo(p))}` : undefined}>
@@ -5573,6 +5590,13 @@ function AdminBilling({ showToast, enlace }) {
                   </div>
                 )}
               </div>
+              {/* Club deportivo: se cobra aparte de Aim (página del club y su datáfono), sin factura de Aim. */}
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, cursor: 'pointer', padding: 12, background: 'var(--bg-3)', borderRadius: 12 }}>
+                <input type="checkbox" checked={!!editPrecio.clubDeportivo} onChange={e => setEditPrecio(p => ({ ...p, clubDeportivo: e.target.checked }))} style={{ marginTop: 2 }} />
+                <span><b>Es del club deportivo</b> (exámenes, federación, torneos…)
+                  <span style={{ display: 'block', fontSize: 11, color: 'var(--ink-3)' }}>No se cobra en Aim ni hace factura de Aim: la familia lo paga en la página del club, o se cobra con el datáfono del club en Facturación › Club deportivo.</span>
+                </span>
+              </label>
               {!editPrecio.esNuevo && (
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
                   <input type="checkbox" checked={editPrecio.activo !== false} onChange={e => setEditPrecio(p => ({ ...p, activo: e.target.checked }))} />
@@ -7015,6 +7039,7 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
       heading: "Facturación", items: [
         { id: "billing", label: "Ingresos", icon: <I.CreditCard /> },
         { id: "payments", label: "Gastos", icon: <I.Wallet /> },
+        { id: "club", label: "Club deportivo", icon: <I.Trophy /> },
       ]
     },
     {
@@ -7266,6 +7291,7 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
             />
           )}
           {ver("payments") && <AdminGastos refreshTrigger={refreshTrigger} showToast={showToast} />}
+          {ver("club") && <AdminClub showToast={showToast} />}
           {ver("news") && <AdminNews refreshTrigger={refreshTrigger} onEditPost={(p) => { setEditingItem({ ...p, coverImageUrl: p.cover_image_url, content: p.formato === 'html' ? p.content : renderMd(p.content), formato: 'html', _publicada: p.status === 'published' }); setActiveModal('edit-post'); }}
             onNuevo={() => { setEditingItem({ title: '', slug: '', excerpt: '', content: '', coverImageUrl: '', category: 'general', status: 'draft', formato: 'html' }); setActiveModal('new-post'); }} />}
           {ver("events") && <AdminEvents showToast={showToast} permisos={permisos} />}

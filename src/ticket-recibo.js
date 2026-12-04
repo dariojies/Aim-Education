@@ -75,8 +75,11 @@ export function htmlTicketRecibo(t) {
   const facturas = Array.isArray(t.facturas) && t.facturas.length > 1 ? t.facturas : null;
   const tipoFactura = r.tipoFactura || facturas?.[0]?.tipoFactura || 'F1';
   const simplificada = ['F2', 'R5'].includes(tipoFactura);
-  const titulo = rect ? 'FACTURA RECTIFICATIVA' : simplificada ? 'FACTURA SIMPLIFICADA' : 'FACTURA';
-  const hayExento = (t.detalle || []).some(d => !(Number(d.ivaPct) > 0));
+  // El recibo del club deportivo (otra entidad, sin IVA ni factura): mismo ticket,
+  // con sus datos, sin el logo de Aim y sin nada de IVA.
+  const club = !!t.club;
+  const titulo = club ? 'RECIBO' : rect ? 'FACTURA RECTIFICATIVA' : simplificada ? 'FACTURA SIMPLIFICADA' : 'FACTURA';
+  const hayExento = !club && (t.detalle || []).some(d => !(Number(d.ivaPct) > 0));
   // La nota de la exención, centrada y en líneas cortas que no se partan a mitad
   // de la cita legal. Si el ticket junta facturas con y sin IVA, se dice cuál es
   // la exenta: antes ponía «Operación exenta» aunque parte llevara IVA.
@@ -103,7 +106,7 @@ export function htmlTicketRecibo(t) {
     return `<div class="lin">
       <div class="d">${esc(d.descripcion)}</div>
       ${extra.length ? `<div class="s">${extra.join(' · ')}</div>` : ''}
-      <div class="fila s"><span>${iva}${dto.length ? ` · ${dto.join(' · ')}` : ''}</span><span><b>${num(d.total)}</b></span></div>
+      <div class="fila s"><span>${club ? (dto.length ? dto.join(' · ') : '') : `${iva}${dto.length ? ` · ${dto.join(' · ')}` : ''}`}</span><span><b>${num(d.total)}</b></span></div>
     </div>`;
   }).join('');
 
@@ -126,9 +129,9 @@ export function htmlTicketRecibo(t) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <title>${esc(titulo)} ${esc(numero || '')}</title>
 <style>${CSS}</style></head><body>
-  <div class="logo"><img src="${logoTicket}" alt="AIM Education"></div>
+  ${club ? '' : `<div class="logo"><img src="${logoTicket}" alt="AIM Education"></div>`}
   <div class="emp">${esc(e.nombre)}</div>
-  <div class="dat">CIF ${esc(e.nif)}<br>${esc(e.direccion)}<br>${esc(e.cp)}${e.tel || e.web ? `<br>${esc([e.tel, e.web].filter(Boolean).join(' · '))}` : ''}</div>
+  <div class="dat">${e.nif ? `CIF ${esc(e.nif)}<br>` : ''}${esc(e.direccion)}<br>${esc(e.cp)}${e.tel || e.web ? `<br>${esc([e.tel, e.web].filter(Boolean).join(' · '))}` : ''}</div>
   <div class="sep"></div>
   <div class="tit">${titulo}</div>
   ${anulado ? `<div class="caja">ANULADA${r.anuladoMotivo ? `<br><span class="peq">${esc(r.anuladoMotivo)}</span>` : ''}</div>` : ''}
@@ -140,7 +143,7 @@ export function htmlTicketRecibo(t) {
   <div class="sep"></div>
   ${lineas}
   <div class="sep"></div>
-  ${bases}
+  ${club ? '' : `${bases}`}
   <div class="sep2"></div>
   <div class="fila tot"><span>TOTAL</span><span>${eur(r.total)}</span></div>
   ${pagos}
@@ -151,6 +154,7 @@ export function htmlTicketRecibo(t) {
     ${facturas.map(f => `<div class="fila peq"><span>${esc(f.numeroVisible || f.numero)}</span><span>${num(f.total)}</span></div>${qr(f.qrTributario, f.numeroVisible || f.numero)}`).join('')}` : ''}
   ${hayExento ? `<div class="sep"></div>${notaExencion}` : ''}
   ${simplificada && !rect && (t.detalle || []).some(d => Number(d.ivaPct) > 0) ? '<div class="peq">IVA incluido.</div>' : ''}
+  ${club ? '<div class="ley">Recibo del club: no es una factura.</div>' : ''}
   <div class="sep"></div>
   <div class="c"><b>¡Gracias!</b></div>
 </body></html>`;

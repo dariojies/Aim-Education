@@ -94,6 +94,8 @@ export function permisosDe(rol) {
             familias: !instructor,
             billing: !instructor,
             payments: !instructor,     // gastos del club
+            // El club deportivo (exámenes, federación, torneos): sus cobros, aparte de Aim.
+            club: mandaAlMenos(rol, 'secretaria'),
             classes: !trabajador,
             // Las clases individuales (antes Speaking; tickets #228 y #388) las
             // gestionan los profes (apuntar alumnos) y las ve secretaría (llamar a

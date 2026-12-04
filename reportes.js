@@ -22,6 +22,7 @@
 // Solo lo ven quienes tienen las cifras generales (reportesGenerales: dirección,
 // Equipo IT y secretaría); un instructor no ve dinero.
 // ─────────────────────────────────────────────────────────────────────────────
+import { sqlEsClub } from './club-deportivo.js';
 import express from 'express';
 import { alumnosPorMes } from './tul-clases.js';
 import { generarReportesPdf, nombreMes } from './reportes-pdf.js';
@@ -79,7 +80,7 @@ export async function pendienteAhora(pool) {
                 COUNT(*) FILTER (WHERE c.mes > ${MES_ACTUAL})::int AS n_futuro,
                 COALESCE(SUM(${SQL_IMPORTE_PENDIENTE}) FILTER (WHERE c.mes > ${MES_ACTUAL}), 0)::numeric AS futuro
          FROM aim_cargos c
-         WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100`)).rows[0];
+         WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')}`)).rows[0];
     return {
         cargos: x.n, alumnos: x.alumnos, total: r2(x.total), base: r2(x.base), atrasado: r2(x.atrasado),
         futuro: { cargos: x.n_futuro, total: r2(x.futuro) },
@@ -213,7 +214,7 @@ export function crearReportes({ pool, clubId, authenticateSession, requirePermis
         const [g, viejos, sinAct, online] = await Promise.all([
             gastos(p.desde, p.hasta),
             pool.query(`SELECT COUNT(*)::int n, MIN(mes)::text AS desde, COALESCE(SUM(${SQL_IMPORTE_PENDIENTE}), 0)::numeric AS total
-                        FROM aim_cargos c WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100
+                        FROM aim_cargos c WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')}
                           AND c.mes < ${MES_ACTUAL} - INTERVAL '6 months'`),
             pool.query(`SELECT COALESCE(SUM(c.importe), 0)::numeric AS total FROM aim_cargos c JOIN aim_recibos rc ON rc.id = c.recibo_id
                         LEFT JOIN aim_precios pr ON pr.concepto = c.concepto
@@ -293,12 +294,12 @@ export function crearReportes({ pool, clubId, authenticateSession, requirePermis
             // Lo pendiente por mes de servicio (de qué mes es la cuota).
             pool.query(`SELECT COALESCE(to_char(c.mes, 'YYYY-MM'), 'sin mes') AS mes, COUNT(*)::int AS n, COUNT(DISTINCT c.cliente_id)::int AS alumnos,
                                SUM(${SQL_IMPORTE_PENDIENTE})::numeric AS total
-                        FROM aim_cargos c WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100
+                        FROM aim_cargos c WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')}
                         GROUP BY 1 ORDER BY 1`),
             pool.query(`SELECT c.cliente_id, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS alumno, COUNT(*)::int AS n,
                                SUM(${SQL_IMPORTE_PENDIENTE})::numeric AS total, MIN(c.mes)::text AS desde
                         FROM aim_cargos c JOIN users u ON u.user_id = c.cliente_id
-                        WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100
+                        WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')}
                           AND (c.mes IS NULL OR c.mes <= ${MES_ACTUAL})
                         GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 20`),
             // De lo que había que cobrar de ese mes (sus cuotas), cuánto se ha cobrado.
@@ -379,7 +380,7 @@ export function crearReportes({ pool, clubId, authenticateSession, requirePermis
                         FROM (${SQL_MOVIMIENTOS}) m WHERE m.fecha >= $1::date GROUP BY 1`, [rango.inicio]),
             // Lo que falta por cobrar de cada mes de la temporada (ya generado).
             pool.query(`SELECT to_char(c.mes, 'YYYY-MM') AS mes, SUM(${SQL_BASE_PENDIENTE})::numeric AS base, SUM(${SQL_IMPORTE_PENDIENTE})::numeric AS total
-                        FROM aim_cargos c WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND c.mes >= $1::date
+                        FROM aim_cargos c WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')} AND c.mes >= $1::date
                         GROUP BY 1`, [rango.inicio]),
             // El IVA de las facturas (el que se ingresa a Hacienda), por trimestre.
             pool.query(`SELECT EXTRACT(YEAR FROM fecha_expedicion)::int AS ano, EXTRACT(QUARTER FROM fecha_expedicion)::int AS t, SUM(cuota)::numeric AS iva, SUM(base)::numeric AS base
@@ -407,7 +408,7 @@ export function crearReportes({ pool, clubId, authenticateSession, requirePermis
         const suma = (k) => r2(filas.reduce((s, f) => s + f[k], 0));
         // Pendiente de antes de la temporada (no sale en la tabla, pero se debe).
         const anterior = (await pool.query(`SELECT COALESCE(SUM(${SQL_BASE_PENDIENTE}), 0)::numeric AS base FROM aim_cargos c
-            WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND (c.mes IS NULL OR c.mes < $1::date)`, [rango.inicio])).rows[0].base;
+            WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')} AND (c.mes IS NULL OR c.mes < $1::date)`, [rango.inicio])).rows[0].base;
         return {
             periodo: p, temporada: temp.nombre, desde: ini, hasta: fin, meses: filas,
             cobrado: suma('cobrado'), pendiente: suma('pendiente'), previsto: suma('previsto'), pendienteAnterior: r2(anterior),
@@ -484,7 +485,7 @@ export function crearReportes({ pool, clubId, authenticateSession, requirePermis
         // Matrículas: lo pendiente de cada mes del año y lo que se generaría (temporada activa).
         const pend = Object.fromEntries((await pool.query(
             `SELECT to_char(c.mes, 'YYYY-MM') AS mes, SUM(${SQL_BASE_PENDIENTE})::numeric AS base FROM aim_cargos c
-             WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND c.mes >= $1::date AND c.mes < $2::date
+             WHERE c.estado = 'pendiente' AND c.recibo_id IS NULL AND COALESCE(c.descuento_pct, 0) < 100 AND NOT ${sqlEsClub('c')} AND c.mes >= $1::date AND c.mes < $2::date
              GROUP BY 1`, [`${ano}-01-01`, `${ano + 1}-01-01`])).rows.map(x => [x.mes, Number(x.base)]));
         const temp = (await pool.query('SELECT id, nombre FROM aim_temporadas WHERE activa = true')).rows[0];
         const rango = temp ? mesesDeTemporada(temp.nombre) : null;

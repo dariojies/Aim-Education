@@ -952,7 +952,9 @@ function PagoPendiente({ onPagado, onPagoHecho }) {
     } finally { setQuitando(false); }
   }
 
-  if (!datos || !lineas.length) {
+  // Lo del club deportivo (exámenes, federación…) va aparte: se paga en su página.
+  const club = datos?.club?.lineas?.length ? datos.club : null;
+  if (!datos || (!lineas.length && !club)) {
     return error ? (
       <div className="panel">
         <h2><I.CreditCard /> Pagar por internet</h2>
@@ -961,7 +963,10 @@ function PagoPendiente({ onPagado, onPagoHecho }) {
     ) : null;
   }
 
+  if (!lineas.length) return <ClubPendiente club={club} />;
+
   return (
+    <>
     <div className="panel">
       <h2><I.CreditCard /> Pendiente de pago</h2>
       <p className="sub">
@@ -1053,6 +1058,37 @@ function PagoPendiente({ onPagado, onPagoHecho }) {
           Pagándolo todo junto te ahorras {eurRec(datos.ahorro)}.
         </p>
       )}
+    </div>
+    {club && <ClubPendiente club={club} />}
+    </>
+  );
+}
+
+// Lo pendiente con el club deportivo: se paga en la página del club (su TPV),
+// no aquí. El enlace va firmado y lleva a la familia sin tener que entrar otra vez.
+function ClubPendiente({ club }) {
+  return (
+    <div className="panel">
+      <h2><I.Trophy /> {club.nombre || 'Club deportivo'}</h2>
+      <p className="sub">Exámenes, federación, torneos… Esto se paga al club deportivo, aparte de los recibos de AIM Education.</p>
+      {club.lineas.map(l => (
+        <div key={l.cargoId} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--line-2)' }}>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'block', fontWeight: 700, fontSize: 15 }}>{l.descripcion}</span>
+            <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>{l.alumno}</span>
+          </span>
+          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17 }}>{eurRec(l.total)}</span>
+        </div>
+      ))}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 16 }}>
+        <span style={{ flex: 1, minWidth: 120 }}>
+          <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-3)' }}>Total</span>
+          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 26 }}>{eurRec(club.total)}</span>
+        </span>
+        {club.enlace
+          ? <a className="btn btn-primary" href={club.enlace}>Pagar en el club</a>
+          : <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>De momento se paga en secretaría, con el datáfono del club.</span>}
+      </div>
     </div>
   );
 }

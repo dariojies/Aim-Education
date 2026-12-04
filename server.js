@@ -37,6 +37,7 @@ import { estadoGoogle, cuentasDelDominio, prepararCuenta, passwordProvisional, c
 import { crearAgrupaciones, crearTablasAgrupaciones } from './agrupaciones.js';
 import { crearBajas, crearTablasBajas } from './bajas.js';
 import { crearSeguimiento, crearTablasSeguimiento } from './seguimiento.js';
+import { crearClub, crearTablasClub, sqlEsClub } from './club-deportivo.js';
 import { crearInformeFidelizacion } from './informe-fidelizacion.js';
 import { NOMBRE_OBSERVACION } from './seguimiento-comun.js';
 import { crearSustituciones, crearTablasSustituciones, SQL_SUSTITUYE } from './sustituciones.js';
@@ -2003,6 +2004,8 @@ async function initDb() {
         await crearTablasBajas(client);
         // Seguimiento preventivo del alumnado (AE-660, prioridades 2 y 3).
         await crearTablasSeguimiento(client);
+        // El club deportivo: su marca en Precios y Eventos y sus cobros (aparte de Aim).
+        await crearTablasClub(client);
         // Fotos de Brickslab subidas desde el dispositivo (compartida con la app aim-bricks).
         await crearTablaImagenesBricks(client);
         await sembrarCategoriasIngles(client, AIM_CLUB_ID).catch(e => console.warn('[evaluación] categorías de inglés:', e.message));
@@ -3045,6 +3048,16 @@ app.use((req, res, next) => {
         return res.redirect(301, `https://${HOST_PRINCIPAL}${req.originalUrl}`);
     }
     next();
+});
+
+// La página del club deportivo (allegro.in-mae.es, CLUB_URL) solo sirve lo del
+// club (/club/… y su aviso del banco); cualquier otra cosa por ese nombre va a la
+// web de Aim, como hacía la redirección de Cloudflare.
+const HOST_CLUB = (() => { try { return new URL(process.env.CLUB_URL || 'https://allegro.in-mae.es').hostname.toLowerCase(); } catch { return ''; } })();
+app.use((req, res, next) => {
+    const host = String(req.headers.host || '').toLowerCase().split(':')[0];
+    if (!HOST_CLUB || host !== HOST_CLUB || req.path.startsWith('/club/') || req.path.startsWith('/api/club/')) return next();
+    return res.redirect(302, `${URL_PUBLICA_WEB}${['GET', 'HEAD'].includes(req.method) ? req.originalUrl : '/'}`);
 });
 
 // Peticiones lentas (ticket #298). Toda respuesta que tarde más de 2 s se anota
@@ -4683,6 +4696,8 @@ function mapEvent(r) {
         docente: r.docente || null,
         // Programado (#338): hasta esta hora no sale en la web.
         publicarAt: r.publicar_at || null,
+        // Del club deportivo: la inscripción se paga en la página del club.
+        clubDeportivo: !!r.club_deportivo,
         activity: r.activity || 'taekwondo',
         posterUrl: r.poster_url,
     };
@@ -4750,11 +4765,11 @@ app.post('/api/admin/events', authenticateSession, requirePermiso('editarEventos
     const id = crypto.randomUUID();
     try {
         await pool.query(
-            `INSERT INTO aim_eventos (id, title, description, event_date, end_date, time, end_time, venue, price, activity, poster_url, precio, precio_socio, docente_id, publicar_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+            `INSERT INTO aim_eventos (id, title, description, event_date, end_date, time, end_time, venue, price, activity, poster_url, precio, precio_socio, docente_id, publicar_at, club_deportivo)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
             [id, title, description || null, date, endDate || null, time || null, endTime || null,
              venue?.trim() || LUGAR_POR_DEFECTO, price || null, activity || 'taekwondo', posterUrl || null,
-             numONull(precio), numONull(precioSocio), docenteId || null, publicarAt]
+             numONull(precio), numONull(precioSocio), docenteId || null, publicarAt, req.body.clubDeportivo === true]
         );
         const result = await pool.query('SELECT * FROM aim_eventos WHERE id = $1', [id]);
         res.status(201).json(mapEvent(result.rows[0]));
@@ -4776,11 +4791,13 @@ app.put('/api/admin/events/:id', authenticateSession, requirePermiso('editarEven
             `UPDATE aim_eventos
              SET title=$1, description=$2, event_date=$3, end_date=$4, time=$5, end_time=$6, venue=$7, price=$8, activity=$9, poster_url=$10,
                  precio=$12, precio_socio=$13, docente_id=$14, updated_at=NOW(),
-                 publicar_at = CASE WHEN $15::boolean THEN $16::timestamptz ELSE publicar_at END
+                 publicar_at = CASE WHEN $15::boolean THEN $16::timestamptz ELSE publicar_at END,
+                 club_deportivo = COALESCE($17::boolean, club_deportivo)
              WHERE id=$11 RETURNING *`,
             [title, description || null, date, endDate || null, time || null, endTime || null,
              venue?.trim() || LUGAR_POR_DEFECTO, price || null, activity || 'taekwondo', posterUrl || null, req.params.id,
-             numONull(precio), numONull(precioSocio), docenteId || null, tocaPublicar, publicarAt]
+             numONull(precio), numONull(precioSocio), docenteId || null, tocaPublicar, publicarAt,
+             typeof req.body.clubDeportivo === 'boolean' ? req.body.clubDeportivo : null]
         );
         if (result.rowCount === 0) return res.status(404).json({ error: 'Evento no encontrado.' });
         res.json(mapEvent(result.rows[0]));
@@ -4913,7 +4930,7 @@ async function pagadorDe(client, alumnoId) {
 // sin la cesta ni los descuentos del TPV, que aquí no pintan nada.
 async function emitirReciboDe(client, { pagadorId, cargoIds, medioPago, userId }) {
     const cs = await client.query(
-        `SELECT c.*, p.serie_fiscal, u.name, u.surname FROM aim_cargos c
+        `SELECT c.*, p.serie_fiscal, u.name, u.surname, ${sqlEsClub('c')} AS club FROM aim_cargos c
          JOIN users u ON u.user_id = c.cliente_id
          LEFT JOIN aim_precios p ON p.concepto = c.concepto
          WHERE c.id = ANY($1::int[]) AND c.estado = 'pendiente' AND c.recibo_id IS NULL
@@ -4922,6 +4939,8 @@ async function emitirReciboDe(client, { pagadorId, cargoIds, medioPago, userId }
     if (cs.rowCount !== cargoIds.length) {
         throw { httP: 409, msg: 'Alguno de los cargos ya no está pendiente. Recarga la pantalla.' };
     }
+    // Lo del club deportivo nunca va a una factura de Aim.
+    if (cs.rows.some(c => c.club)) throw { httP: 409, msg: `«${cs.rows.find(c => c.club).descripcion}» es del club deportivo: se cobra en Facturación › Club deportivo.` };
     const total = calcularCobro(cs.rows.map(cargoParaMotor)).total;
     const receptor = await receptorDeFactura(client, pagadorId);
     exigirNifSiHaceFalta(receptor, total);
@@ -5898,6 +5917,14 @@ app.use(crearSeguimiento({
     rachasDeFaltas: (...a) => rachasDeFaltas(...a), llamadaDeFaltas: (...a) => llamadaDeFaltas(...a),
 }).router);
 // Registro de bajas con su cuestionario (AE-660, protocolo de fidelización).
+// El club deportivo (exámenes, federación, torneos): se cobra aparte, con su TPV
+// y su página en allegro.in-mae.es. Ver club-deportivo.js.
+const clubDeportivo = crearClub({
+    pool, authenticateSession, requireSeccion, familiaIds,
+    calcularCobro: (x) => calcularCobro(x), cargoParaMotor: (c) => cargoParaMotor(c),
+    secreto: () => secretoPreferencias(), escHtml: (t) => escHtml(t), urlWeb: () => URL_PUBLICA_WEB, clubId: AIM_CLUB_ID,
+});
+app.use(clubDeportivo.router);
 app.use(crearBajas({
     pool, clubId: AIM_CLUB_ID, authenticateSession, requirePermiso, permisos, sqlEsIndividual,
     paginaCorreo: (...a) => paginaCorreo(...a), escHtml: (t) => escHtml(t),
@@ -7989,6 +8016,8 @@ app.get('/api/admin/billing/precios', authenticateSession, requireAdmin, async (
             // toque por su tipo y su IVA.
             serieFiscal: p.serie_fiscal || null,
             serieEfectiva: serieDeCargo({ serie_fiscal: p.serie_fiscal, tipo: p.tipo, iva_pct: p.iva_pct }),
+            // Del club deportivo: no se cobra en Aim, sino en la página del club.
+            clubDeportivo: !!p.club_deportivo,
         })));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -8024,8 +8053,8 @@ app.post('/api/admin/billing/precios', authenticateSession, requireAdmin, async 
     if (Number(precio) < 0) return res.status(400).json({ error: 'El precio no puede ser negativo.' });
     try {
         await pool.query(
-            `INSERT INTO aim_precios (concepto, descripcion, precio, tipo, iva_pct, es_bono, bono_clases, serie_fiscal) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [concepto.trim(), descripcion.trim(), precioCatalogo(precio), tipo, Number(ivaPct) || 0, esBono, clasesBono, serieFiscal]
+            `INSERT INTO aim_precios (concepto, descripcion, precio, tipo, iva_pct, es_bono, bono_clases, serie_fiscal, club_deportivo) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [concepto.trim(), descripcion.trim(), precioCatalogo(precio), tipo, Number(ivaPct) || 0, esBono, clasesBono, serieFiscal, req.body.clubDeportivo === true]
         );
         res.status(201).json({ concepto: concepto.trim() });
     } catch (err) {
@@ -8047,9 +8076,10 @@ app.put('/api/admin/billing/precios/:concepto', authenticateSession, requireAdmi
         // guarda su propio precio congelado.
         const r = await pool.query(
             `UPDATE aim_precios SET descripcion=$1, precio=$2, tipo=$3, iva_pct=$4, activo=$5, es_bono=$7, bono_clases=$8,
-                    serie_fiscal=$9, updated_at=NOW()
+                    serie_fiscal=$9, club_deportivo = COALESCE($10, club_deportivo), updated_at=NOW()
              WHERE concepto=$6 RETURNING concepto`,
-            [descripcion.trim(), precioCatalogo(precio), tipo, Number(ivaPct) || 0, activo !== false, req.params.concepto, esBono, clasesBono, serieFiscal]
+            [descripcion.trim(), precioCatalogo(precio), tipo, Number(ivaPct) || 0, activo !== false, req.params.concepto, esBono, clasesBono, serieFiscal,
+             typeof req.body.clubDeportivo === 'boolean' ? req.body.clubDeportivo : null]
         );
         if (r.rowCount === 0) return res.status(404).json({ error: 'Concepto no encontrado.' });
         res.json({ success: true });
@@ -9184,7 +9214,7 @@ app.get('/api/admin/billing/tpv/cesta', authenticateSession, requireAdmin, async
         // un viaje a la base en vez de en tres.
         const [cargos, familia, anticipos] = await Promise.all([
             pool.query(
-                `SELECT c.*, p.serie_fiscal, u.name, u.surname, ${SQL_PAGANDO_DESDE} AS pagando_desde FROM aim_cargos c JOIN users u ON u.user_id = c.cliente_id
+                `SELECT c.*, p.serie_fiscal, u.name, u.surname, ${SQL_PAGANDO_DESDE} AS pagando_desde, ${sqlEsClub('c')} AS club FROM aim_cargos c JOIN users u ON u.user_id = c.cliente_id
                  LEFT JOIN aim_precios p ON p.concepto = c.concepto
                  WHERE c.cliente_id = ANY($1::uuid[]) AND c.estado = 'pendiente' AND c.recibo_id IS NULL
                  ORDER BY u.surname, u.name, c.mes`,
@@ -9212,9 +9242,14 @@ app.get('/api/admin/billing/tpv/cesta', authenticateSession, requireAdmin, async
                 [fam]
             ),
         ]);
+        // Lo del club deportivo se cobra aparte (Facturación › Club deportivo): aquí
+        // solo se avisa de que lo tiene pendiente.
+        const delClub = cargos.rows.filter(c => c.club);
+        cargos.rows = cargos.rows.filter(c => !c.club);
         const preview = calcularCobro(cargos.rows.map(cargoParaMotor));
         res.set('Cache-Control', 'no-store');
         res.json({
+            clubPendiente: delClub.length ? { n: delClub.length, total: calcularCobro(delClub.map(cargoParaMotor)).total, conceptos: [...new Set(delClub.map(c => c.descripcion))] } : null,
             familia: familia.rows.map(u => {
                 const edad = edadDe(u.birthday);
                 return { id: u.user_id, nombre: u.name, apellidos: u.surname, edad, esMenor: edad != null && edad < 18, clases: u.clases || [] };
@@ -9612,13 +9647,17 @@ app.post('/api/admin/billing/tpv/cobrar', authenticateSession, requireAdmin, asy
         // Se trae también a qué serie factura cada concepto (ticket #291), para
         // poder repartir el cobro entre las facturas que toquen.
         const cs = await client.query(
-            `SELECT c.*, p.serie_fiscal FROM aim_cargos c
+            `SELECT c.*, p.serie_fiscal, ${sqlEsClub('c')} AS club FROM aim_cargos c
              LEFT JOIN aim_precios p ON p.concepto = c.concepto
              WHERE c.id = ANY($1::int[]) AND c.estado = 'pendiente' AND c.recibo_id IS NULL
              FOR UPDATE OF c`,
             [allIds]
         );
         if (cs.rowCount === 0) throw { httP: 409, msg: 'Los cargos ya no están disponibles.' };
+        // Lo del club deportivo no se cobra en el TPV de Aim (ni hace factura de Aim).
+        if (cs.rows.some(c => c.club)) {
+            throw { httP: 409, msg: `«${cs.rows.find(c => c.club).descripcion}» es del club deportivo: se cobra con el datáfono del club, en Facturación › Club deportivo.` };
+        }
         // Si alguno se ha cobrado mientras tanto, se avisa en vez de cobrar el
         // resto por lo bajo: quien está en el mostrador tiene que saberlo.
         if (cs.rowCount !== allIds.length) {
@@ -11547,7 +11586,7 @@ const SQL_PAGANDO_DESDE = `(SELECT MAX(p.created_at) FROM aim_tpv_pagos p
 async function cargosPendientesDe(personaId) {
     const fam = await familiaIds(personaId);
     const r = await pool.query(
-        `SELECT c.*, p.serie_fiscal, u.name, u.surname, ${SQL_PAGANDO_DESDE} AS pagando_desde FROM aim_cargos c
+        `SELECT c.*, p.serie_fiscal, u.name, u.surname, ${SQL_PAGANDO_DESDE} AS pagando_desde, ${sqlEsClub('c')} AS club FROM aim_cargos c
          JOIN users u ON u.user_id = c.cliente_id
          LEFT JOIN aim_precios p ON p.concepto = c.concepto
          WHERE c.cliente_id = ANY($1::uuid[]) AND c.estado = 'pendiente' AND c.recibo_id IS NULL
@@ -11558,7 +11597,10 @@ async function cargosPendientesDe(personaId) {
 // Lo que la familia ve en su panel: sus cargos pendientes y lo que costarían.
 app.get('/api/me/cargos', authenticateSession, async (req, res) => {
     try {
-        const cargos = await cargosPendientesDe(req.userSession.userId);
+        const todos = await cargosPendientesDe(req.userSession.userId);
+        // Lo del club deportivo no se paga aquí: va aparte, a la página del club.
+        const cargos = todos.filter(c => !c.club);
+        const club = todos.some(c => c.club) ? await clubDeportivo.clubDeLaFamilia(req.userSession.userId) : null;
         const calc = calcularCobro(cargos.map(cargoParaMotor));
         const porId = Object.fromEntries(cargos.map(c => [c.id, c]));
         res.set('Cache-Control', 'no-store');
@@ -11578,6 +11620,7 @@ app.get('/api/me/cargos', authenticateSession, async (req, res) => {
                 pagandoDesde: porId[d.id]?.pagando_desde || null,
             })),
             total: calc.total, ahorro: calc.ahorro,
+            club,
         });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -11603,7 +11646,7 @@ app.post('/api/me/pagos/iniciar', authenticateSession, async (req, res) => {
             `SELECT c.*, p.serie_fiscal FROM aim_cargos c
              LEFT JOIN aim_precios p ON p.concepto = c.concepto
              WHERE c.id = ANY($1::int[]) AND c.cliente_id = ANY($2::uuid[])
-               AND c.estado = 'pendiente' AND c.recibo_id IS NULL
+               AND c.estado = 'pendiente' AND c.recibo_id IS NULL AND NOT ${sqlEsClub('c')}
              FOR UPDATE OF c`, [pedidos, fam]);
         // Puede volver a intentarlo aunque tenga otro intento abierto (se le cortó,
         // volvió atrás…). Si acabaran pagándose los dos, el segundo aviso del

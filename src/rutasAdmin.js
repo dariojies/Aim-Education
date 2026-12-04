@@ -33,6 +33,7 @@ export const RUTAS_ADMIN = {
   billing: ['facturacion', 'ingresos'],
   // 'recibos' es el nombre antiguo: esa sección ahora son los gastos del club.
   payments: ['gastos', 'recibos'],
+  club: ['club-deportivo'],
   bandeja: ['correo'],
   // Aim Design: imágenes, diplomas y correos. /admin/disenos era la pestaña
   // de los correos en Comunicación y /admin/diseno-grafico, la de las imágenes.
