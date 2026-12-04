@@ -42,8 +42,27 @@ const huellaDe = (partes) => crypto.createHash('sha1').update(partes.map(normali
 const hora = (t) => new Date(t).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const corta = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
+// La base de datos no contesta (un corte o un mantenimiento de Heroku): todo lo
+// que falla por eso va a UN ticket, con la lista de sitios donde se notó, y no
+// uno por cada parte de la web (el 4/12 un corte de 2 minutos abrió 12).
+const BASE_CAIDA = /(ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH) [\d.]+:5432|Connection terminated (unexpectedly|due to connection timeout)|the database system is (starting up|shutting down|in recovery mode)|timeout exceeded when trying to connect/i;
+const lugarDe = (e) => (e.tipo === 'peticion' ? `${e.metodo} ${e.ruta}`
+    : e.tipo === 'tarea' ? `la tarea ${e.nombre}`
+    : e.tipo === 'registro' ? (e.etiqueta ? `[${e.etiqueta}]` : 'el servidor')
+    : `la página ${e.ruta}`);
+
 // De un aviso (de la vigilancia o del navegador) a lo que lleva su ticket.
 function describir(e) {
+    const todo = `${e.mensaje || ''} ${(e.registro || []).join(' ')}`;
+    if (e.tipo !== 'navegador' && e.tipo !== 'pantalla' && BASE_CAIDA.test(todo)) {
+        return {
+            huella: huellaDe(['basedatos']), basedatos: true,
+            titulo: 'La base de datos no ha respondido',
+            que: 'La web no ha podido conectar con la base de datos (la que comparte con Learning Dungeon, KidsNGrow, Brickslab y Aim Training). Suele ser un corte o un mantenimiento de Heroku de uno o dos minutos: si no se repite, no hay nada que arreglar en la web.',
+            donde: lugarDe(e),
+            detalle: corta(BASE_CAIDA.exec(todo)?.[0] || todo, 300),
+        };
+    }
     if (e.tipo === 'peticion') {
         const msg = e.mensaje || e.registro?.[0] || null;
         return {
@@ -100,6 +119,12 @@ export function crearErroresATickets({ pool, anotarHistorial, avisar, activo, ve
         const p = PENDIENTES.get(d.huella) || { ...d, tipo: e.tipo, veces: 0, nuevas: 0, primera: ahora, quien: null };
         p.veces++; p.nuevas++; p.ultima = ahora;
         if (e.quien) p.quien = e.quien;
+        // Base caída: dónde se ha notado (hasta 15 sitios).
+        if (d.basedatos) {
+            p.lugares = p.lugares || new Set();
+            if (p.lugares.size < 15) p.lugares.add(lugarDe(e));
+            p.donde = [...p.lugares].join(', ');
+        }
         // Un navegador sin cuenta (cualquiera puede mandar uno) nunca abre a la primera.
         if (e.tipo === 'pantalla' && !e.quien) p.tipo = 'navegador';
         PENDIENTES.set(d.huella, p);
