@@ -290,7 +290,7 @@ function AimFooter() {
 
         <div className="certs" style={{ display: "flex", gap: "24px", flexWrap: "wrap", alignItems: "center" }}>
           <a href="/actividades/camaleon" className="cert-chip" style={{ display: "inline-block", transition: "transform 0.2s", textDecoration: "none" }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.05)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}>
-            <img src="/src/logos/camaleon.png" width={425} height={160} loading="lazy" alt="Programa Camaleón" style={{ height: "48px", width: "auto", objectFit: "contain", display: "block" }} />
+            <img src="/src/logos/camaleon.png" width={399} height={480} loading="lazy" alt="Programa Camaleón" style={{ height: "48px", width: "auto", objectFit: "contain", display: "block" }} />
           </a>
           <a href="https://www.taekwondoitf.es" target="_blank" rel="noopener noreferrer" className="cert-chip" style={{ display: "inline-block", transition: "transform 0.2s", textDecoration: "none" }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.05)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}>
             <img src="/src/logos/itfespana.png" width={191} height={160} loading="lazy" alt="Taekwon-Do ITF España" style={{ height: "48px", width: "auto", objectFit: "contain", display: "block" }} />

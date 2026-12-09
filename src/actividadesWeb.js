@@ -77,7 +77,8 @@ export const ACTIVITIES = [
   },
   {
     id: "camaleon", name: "Programa Camaleón", color: "#25D8BA", className: "act-camaleon", icon: "karate",
-    logo: "/src/logos/camaleon.png",
+    // El dibujo del camaleón (AE-668) es más alto que ancho: va en la baldosa de color, no en la franja de los logos.
+    logo: "/src/logos/camaleon.png", logoVertical: true,
     iconAsset: "/src/submarcas/simple/Camaleon.png",
     fullAsset: "/src/submarcas/Camaleon.png",
     programa: true, grupoPatron: /camale/i,

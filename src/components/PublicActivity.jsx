@@ -32,7 +32,8 @@ export function TarjetaActividad({ act, delay = 0 }) {
   const edades = edadesActividad(act.grupos);
   return (
     <div className={`act-card ${act.className || ''} fade-up d${delay}`} style={{ '--act': act.color }} onClick={() => go(destino)}>
-      <div className={`icon-tile suave${act.logo ? ' con-logo' : ''}`}><ActIcono act={act} size={act.logo ? 44 : 38} /></div>
+      {/* Un logo apaisado va en una franja blanca; uno vertical (el camaleón), en la baldosa de color como los iconos. */}
+      <div className={`icon-tile suave${act.logo && !act.logoVertical ? ' con-logo' : ''}`}><ActIcono act={act} size={act.logo ? (act.logoVertical ? 50 : 44) : 38} /></div>
       <h3>{act.name}</h3>
       <p>{act.lede}</p>
       {n > 0 && (
@@ -159,8 +160,8 @@ export default function PublicActivity({ id }) {
               </div>
 
               <div className="fade-up d2 act-hero-icono">
-                <div className={`icon-tile suave grande${act.logo ? ' con-logo' : ''}`}>
-                  <ActIcono act={act} size={act.logo ? 110 : 150} />
+                <div className={`icon-tile suave grande${act.logo && !act.logoVertical ? ' con-logo' : ''}`}>
+                  <ActIcono act={act} size={act.logo ? (act.logoVertical ? 190 : 110) : 150} />
                 </div>
               </div>
             </div>
