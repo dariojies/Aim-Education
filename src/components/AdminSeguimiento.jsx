@@ -208,7 +208,7 @@ function Acciones({ x, onEstado, onContacto, onHistorial }) {
   );
 }
 const Nombre = ({ x, onAbrirFicha }) => (
-  <button type="button" onClick={() => onAbrirFicha?.(x.studentId)} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 800, fontSize: 15, color: 'var(--ink)', cursor: 'pointer', textAlign: 'left' }}>{x.alumno}</button>
+  <button type="button" onClick={() => onAbrirFicha?.({ id: x.studentId })} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 800, fontSize: 15, color: 'var(--ink)', cursor: 'pointer', textAlign: 'left' }}>{x.alumno}</button>
 );
 
 function Tarjeta({ x, onAbrirFicha, ...acc }) {

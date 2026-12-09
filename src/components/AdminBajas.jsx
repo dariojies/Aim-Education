@@ -121,7 +121,7 @@ function TarjetaBaja({ b, ocupada, puedeCausa, onAbrirFicha, onEnviar, onRellena
   return (
     <div style={{ display: 'grid', gap: 8, padding: 14, borderRadius: 14, background: 'var(--bg-2)', border: '1px solid var(--line)', opacity: b.estado === 'descartada' ? 0.6 : 1 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" onClick={() => onAbrirFicha?.(b.alumnoId)} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 800, fontSize: 15, color: 'var(--ink)', cursor: 'pointer', textAlign: 'left' }}>{b.alumno}</button>
+        <button type="button" onClick={() => onAbrirFicha?.({ id: b.alumnoId })} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 800, fontSize: 15, color: 'var(--ink)', cursor: 'pointer', textAlign: 'left' }}>{b.alumno}</button>
         <span style={chip(e.color)}>{e.label}</span>
       </div>
       <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.45 }}>
