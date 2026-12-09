@@ -616,6 +616,46 @@ function PieFoto({ foto, onGuardado, showToast }) {
   );
 }
 
+// Las peticiones de las familias para salir etiquetadas en una foto (AE-681): las
+// ve secretaría (a un profe la lista le llega vacía). Al aceptar, se etiqueta.
+function PeticionesEtiqueta({ showToast }) {
+  const [lista, setLista] = useState([]);
+  const [ocupada, setOcupada] = useState(null);
+  const cargar = useCallback(() => api('/api/admin/galeria-peticiones').then(d => setLista(d.peticiones || [])).catch(() => setLista([])), []);
+  useEffect(() => { cargar(); }, [cargar]);
+  async function resolver(p, aceptar) {
+    setOcupada(p.id);
+    try { await api(`/api/admin/galeria-peticiones/${p.id}`, { method: 'POST', body: { aceptar } }); showToast?.(aceptar ? `Etiquetado: ${p.persona}.` : 'Petición rechazada.'); cargar(); }
+    catch (e) { showToast?.(e.message); }
+    finally { setOcupada(null); }
+  }
+  if (!lista.length) return null;
+  return (
+    <div className="panel" style={{ margin: 0 }}>
+      <h2 style={{ marginTop: 0 }}>Piden salir etiquetados ({lista.length})</h2>
+      <p className="sub" style={{ marginTop: 0 }}>Familias que dicen que alguien suyo sale en una foto de un álbum de clase, actividad o club. Mira la foto y, si sale, acéptalo: pasará a sus fotos.</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 10 }}>
+        {lista.map(p => (
+          <div key={p.id} style={{ display: 'flex', gap: 10, border: '1px solid var(--line)', borderRadius: 12, padding: 8, background: 'var(--bg-2)' }}>
+            <a href={grande(p.fotoId)} target="_blank" rel="noopener" title="Ver la foto en grande" style={{ flex: 'none' }}>
+              <img src={mini(p.fotoId)} alt="" loading="lazy" style={{ width: 86, height: 86, objectFit: 'cover', borderRadius: 8, display: 'block', background: 'var(--bg-3)' }} />
+            </a>
+            <div style={{ minWidth: 0, display: 'grid', gap: 3, alignContent: 'start', fontSize: 13 }}>
+              <b style={{ fontSize: 14 }}>{p.persona}</b>
+              <span style={{ color: 'var(--ink-3)' }}>{p.album}{p.pide && p.pide !== p.persona ? ` · lo pide ${p.pide}` : ''}</span>
+              {!p.permiso && <span style={{ color: '#E5484D', fontWeight: 700, fontSize: 12 }}>⚠ Sin permiso de fotos</span>}
+              <span style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <button type="button" className="btn btn-primary btn-sm" disabled={ocupada === p.id} onClick={() => resolver(p, true)}>Sí, sale</button>
+                <button type="button" className="btn btn-outline btn-sm" disabled={ocupada === p.id} onClick={() => resolver(p, false)}>No</button>
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminGaleria({ showToast }) {
   const [lista, setLista] = useState(null);
   const [opciones, setOpciones] = useState({ grupos: [], actividades: [] });
@@ -652,6 +692,7 @@ export default function AdminGaleria({ showToast }) {
           {uso.bytes > CUPO_GALERIA * 0.85 && <b style={{ color: 'var(--orange)' }}>Queda poco sitio: borra álbumes antiguos o amplía el plan de la base de datos.</b>}
         </div>
       )}
+      <PeticionesEtiqueta showToast={showToast} />
       {nuevo && (
         <div className="panel" style={{ margin: 0 }}>
           <h2 style={{ marginTop: 0 }}>Nuevo álbum</h2>
@@ -717,6 +758,23 @@ export function FotosFamilia() {
   const totalFotos = albumes.reduce((s, a) => s + a.fotos.length, 0);
   const urlZip = (albumId) => `/api/me/galeria/descargar?${new URLSearchParams({ ...(albumId ? { album: albumId } : {}), ...(quien !== 'todas' ? { persona: quien } : {}) })}`;
   const foto = abierta !== null ? fotos[abierta] : null;
+  // Pedir salir etiquetado (AE-681): en un álbum abierto (clase, actividad o
+  // club), quien de la familia no sale etiquetado ni lo ha pedido ya.
+  const [pidiendo, setPidiendo] = useState(false);
+  const [avisoPeticion, setAvisoPeticion] = useState('');
+  useEffect(() => { setPidiendo(false); setAvisoPeticion(''); }, [abierta]);
+  const puedenPedir = foto && album && album.audiencia !== 'etiquetados'
+    ? (d?.familia || []).filter(p => !foto.salen.some(s => s.id === p.id) && !(foto.pedidas || []).includes(p.id)) : [];
+  async function pedirEtiqueta(p) {
+    try {
+      const r = await fetch(`/api/me/galeria/fotos/${foto.id}/peticion`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: p.id }) });
+      const x = await r.json().catch(() => ({}));
+      if (!r.ok) { setAvisoPeticion(x.error || 'No se ha podido pedir.'); return; }
+      setD(prev => ({ ...prev, albumes: prev.albumes.map(a => ({ ...a, fotos: a.fotos.map(f => (f.id === foto.id ? { ...f, pedidas: [...(f.pedidas || []), p.id] } : f)) })) }));
+      setPidiendo(false);
+      setAvisoPeticion(`Pedido: el club revisará que sale ${p.nombre} y, si es así, la foto aparecerá en sus fotos.`);
+    } catch { setAvisoPeticion('No hay conexión.'); }
+  }
   // En la app, el botón atrás de Android cierra la foto y luego el álbum (#218).
   useEffect(() => (albumAbierto !== null ? alAtras(() => setAlbumAbierto(null)) : undefined), [albumAbierto]);
   useEffect(() => (abierta !== null ? alAtras(() => setAbierta(null)) : undefined), [abierta !== null]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -805,10 +863,21 @@ export function FotosFamilia() {
             {abierta < fotos.length - 1 && <button type="button" onClick={() => setAbierta(i => i + 1)} aria-label="Siguiente" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 42, height: 42, borderRadius: 99, border: 0, background: 'rgba(255,255,255,.85)', cursor: 'pointer', fontSize: 22 }}>›</button>}
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', color: '#fff', padding: '10px 4px 0' }}>
-            <span style={{ flex: 1, minWidth: 0, fontSize: 14 }}>
+            <span style={{ flex: '1 1 240px', minWidth: 0, fontSize: 14 }}>
               {foto.pie}{foto.pie && foto.salen.length ? ' · ' : ''}{foto.salen.length ? `Sale: ${foto.salen.map(s => s.nombre).join(', ')}` : ''}
               {foto.subida && <span style={{ display: 'block', fontSize: 12, opacity: .75 }}>Subida el {fmtFecha(foto.subida)}</span>}
+              {(foto.pedidas || []).length > 0 && <span style={{ display: 'block', fontSize: 12, opacity: .85 }}>Pedido que etiqueten a {(d.familia || []).filter(p => foto.pedidas.includes(p.id)).map(p => p.nombre).join(', ')}: lo está revisando el club.</span>}
+              {avisoPeticion && <span role="status" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>{avisoPeticion}</span>}
             </span>
+            {puedenPedir.length > 0 && (pidiendo ? (
+              <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 13 }}>¿Quién sale?</span>
+                {puedenPedir.map(p => <button key={p.id} type="button" className="btn btn-sm" onClick={() => pedirEtiqueta(p)} style={{ background: '#fff', color: '#111' }}>{p.nombre}</button>)}
+                <button type="button" className="btn btn-sm" onClick={() => setPidiendo(false)} style={{ background: 'rgba(255,255,255,.15)', color: '#fff' }}>No</button>
+              </span>
+            ) : (
+              <button type="button" className="btn btn-sm" onClick={() => setPidiendo(true)} style={{ background: 'rgba(255,255,255,.15)', color: '#fff' }}>🏷 ¿Sales en esta foto?</button>
+            ))}
             <a className="btn btn-sm" href={`${grande(foto.id)}?descargar=1`} style={{ background: '#fff', color: '#111' }}><I.Download width={14} height={14} /> Descargar</a>
             <button type="button" className="btn btn-sm" onClick={() => setAbierta(null)} style={{ background: 'rgba(255,255,255,.15)', color: '#fff' }}>Cerrar</button>
           </div>

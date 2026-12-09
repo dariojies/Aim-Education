@@ -2084,6 +2084,21 @@ async function initDb() {
             )
         `);
         await client.query(`CREATE INDEX IF NOT EXISTS ix_galeria_etiquetas_user ON aim_galeria_etiquetas (user_id)`);
+        // Peticiones de las familias para salir etiquetados en una foto de un álbum
+        // abierto (de una clase, una actividad o todo el club), que aprueba secretaría (AE-681).
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS aim_galeria_peticiones (
+                id SERIAL PRIMARY KEY,
+                foto_id INTEGER NOT NULL REFERENCES aim_galeria_fotos(id) ON DELETE CASCADE,
+                user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                pedida_por UUID REFERENCES users(user_id) ON DELETE SET NULL,
+                estado VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                resuelta_por UUID REFERENCES users(user_id) ON DELETE SET NULL,
+                resuelta_at TIMESTAMPTZ,
+                UNIQUE (foto_id, user_id)
+            )
+        `);
         // Visitas a la web (#341), solo de quien acepta las cookies de análisis:
         // un identificador al azar por navegador y las páginas que ve. Si es de
         // una ficha (ha entrado a su cuenta) o nos escribe, se relaciona con ella.
@@ -23535,6 +23550,61 @@ app.delete('/api/admin/galeria/fotos/:fotoId/etiquetas/:userId', authenticateSes
         res.json({ success: true });
     } catch (err) { errGaleria(res, err); }
 });
+// ── Pedir salir etiquetado en una foto (AE-681) ──
+// En un álbum abierto (clase, actividad o club) la familia ve fotos donde no sale
+// etiquetada: puede pedir que etiqueten a alguien suyo, y lo aprueba secretaría.
+app.post('/api/me/galeria/fotos/:fotoId/peticion', authenticateSession, async (req, res) => {
+    try {
+        const fotoId = Number(req.params.fotoId) || 0;
+        const fam = await familiaIds(req.userSession.userId);
+        const quien = String(req.body?.userId || '');
+        if (!fam.map(String).includes(quien)) return res.status(400).json({ error: 'Elige a alguien de tu familia.' });
+        const f = (await pool.query(
+            `SELECT f.id FROM aim_galeria_fotos f JOIN aim_galeria_albumes al ON al.id = f.album_id
+             WHERE f.id = $1 AND al.audiencia <> 'etiquetados' AND ${SQL_FOTO_VISIBLE('$2::uuid[]')}`, [fotoId, fam])).rows[0];
+        if (!f) return res.status(404).json({ error: 'Esa foto no está.' });
+        if ((await pool.query(`SELECT 1 FROM aim_galeria_etiquetas WHERE foto_id = $1 AND user_id = $2`, [fotoId, quien])).rowCount) return res.json({ ya: true });
+        await pool.query(
+            `INSERT INTO aim_galeria_peticiones (foto_id, user_id, pedida_por) VALUES ($1, $2, $3)
+             ON CONFLICT (foto_id, user_id) DO UPDATE SET estado = 'pendiente', pedida_por = EXCLUDED.pedida_por, created_at = NOW(), resuelta_por = NULL, resuelta_at = NULL
+             WHERE aim_galeria_peticiones.estado <> 'pendiente'`, [fotoId, quien, req.userSession.userId]);
+        res.json({ success: true });
+    } catch (err) { console.error('[galería] petición:', err.message); res.status(500).json({ error: 'No se ha podido pedir.' }); }
+});
+// Secretaría: las peticiones pendientes, y aceptarlas (se etiqueta) o rechazarlas.
+const puedeEtiquetasFamilias = (req) => mandaAlMenos(req.userSession?.rol, 'secretaria');
+app.get('/api/admin/galeria-peticiones', authenticateSession, requireSeccion('galeria'), async (req, res) => {
+    if (!puedeEtiquetasFamilias(req)) return res.json({ peticiones: [] });
+    try {
+        const r = await pool.query(
+            `SELECT p.id, p.foto_id, p.created_at, al.titulo, al.id AS album_id,
+                    TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS persona, COALESCE(u.media_consent, false) AS permiso,
+                    TRIM(CONCAT(pp.name, ' ', COALESCE(pp.surname, ''))) AS pide
+             FROM aim_galeria_peticiones p JOIN aim_galeria_fotos f ON f.id = p.foto_id JOIN aim_galeria_albumes al ON al.id = f.album_id
+             JOIN users u ON u.user_id = p.user_id LEFT JOIN users pp ON pp.user_id = p.pedida_por
+             WHERE p.estado = 'pendiente' ORDER BY p.created_at`);
+        res.set('Cache-Control', 'no-store');
+        res.json({ peticiones: r.rows.map(x => ({ id: x.id, fotoId: x.foto_id, album: x.titulo, albumId: x.album_id, persona: x.persona, permiso: x.permiso, pide: x.pide, fecha: x.created_at })) });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+app.post('/api/admin/galeria-peticiones/:id', authenticateSession, requireSeccion('galeria'), async (req, res) => {
+    if (!puedeEtiquetasFamilias(req)) return res.status(403).json({ error: 'Solo secretaría y dirección.' });
+    const aceptar = req.body?.aceptar === true;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const p = (await client.query(`UPDATE aim_galeria_peticiones SET estado = $2, resuelta_por = $3, resuelta_at = NOW() WHERE id = $1 AND estado = 'pendiente' RETURNING foto_id, user_id`,
+            [Number(req.params.id) || 0, aceptar ? 'aceptada' : 'rechazada', req.userSession.userId])).rows[0];
+        if (!p) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Esa petición ya está resuelta.' }); }
+        if (aceptar) await client.query(`INSERT INTO aim_galeria_etiquetas (foto_id, user_id, etiquetado_por) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [p.foto_id, p.user_id, req.userSession.userId]);
+        await client.query('COMMIT');
+        res.json({ success: true });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        res.status(500).json({ error: err.message });
+    } finally { client.release(); }
+});
+
 // La imagen (o su miniatura): el club la ve siempre; una familia, solo si le toca.
 app.get('/api/galeria/fotos/:fotoId/:tamano(grande|mini)', authenticateSession, async (req, res) => {
     try {
@@ -23581,6 +23651,9 @@ app.get('/api/me/galeria', authenticateSession, async (req, res) => {
             albumes.get(x.album_id).fotos.push({ id: x.id, ancho: x.ancho, alto: x.alto, pie: x.pie || '', subida: x.subida, salen: x.de_los_mios || [] });
         }
         const nombres = await pool.query(`SELECT user_id AS id, name AS nombre FROM users WHERE user_id = ANY($1::uuid[]) ORDER BY name`, [fam]);
+        // Lo que la familia ha pedido y aún no ha visto secretaría (AE-681).
+        const pedidas = (await pool.query(`SELECT foto_id, user_id FROM aim_galeria_peticiones WHERE user_id = ANY($1::uuid[]) AND estado = 'pendiente'`, [fam]).catch(() => ({ rows: [] }))).rows;
+        for (const a of albumes.values()) for (const f of a.fotos) f.pedidas = pedidas.filter(p => p.foto_id === f.id).map(p => String(p.user_id));
         res.set('Cache-Control', 'no-store');
         res.json({ albumes: [...albumes.values()], familia: nombres.rows });
     } catch (err) { res.status(500).json({ error: err.message }); }
