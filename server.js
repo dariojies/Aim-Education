@@ -352,14 +352,14 @@ async function initDb() {
             await client.query(`ALTER TABLE tickets_registrosoporte ADD COLUMN IF NOT EXISTS ${col}`);
         }
         // Dos apartados que no se mezclan: 'aim' (Aim Education y sus apps) y
-        // 'empresa' (Aim Soluciones Digitales y KidsNGrow). Cada ticket tiene el suyo
+        // 'empresa' (Aim Soluciones Digitales, KidsNGrow y Aim Training). Cada ticket tiene el suyo
         // y su referencia propia dentro de él (AE-123, ASD-45). Los que ya había
         // conservan su número de siempre; los nuevos siguen la cuenta de su
         // apartado. Lo pone un trigger, así vale también para los tickets que
         // crean las otras apps (Learning Dungeon, Brickslab, KidsNGrow) sin saberlo.
         await client.query(`ALTER TABLE tickets_registrosoporte ADD COLUMN IF NOT EXISTS espacio VARCHAR(10)`);
         await client.query(`ALTER TABLE tickets_registrosoporte ADD COLUMN IF NOT EXISTS ref_numero INTEGER`);
-        await client.query(`UPDATE tickets_registrosoporte SET espacio = CASE WHEN COALESCE(app_label, '{}') && ARRAY['Aim Soluciones Digitales', 'KidsNGrow']::text[] THEN 'empresa' ELSE 'aim' END WHERE espacio IS NULL`);
+        await client.query(`UPDATE tickets_registrosoporte SET espacio = CASE WHEN COALESCE(app_label, '{}') && ARRAY['Aim Soluciones Digitales', 'KidsNGrow', 'Aim Training']::text[] THEN 'empresa' ELSE 'aim' END WHERE espacio IS NULL`);
         await client.query(`UPDATE tickets_registrosoporte SET ref_numero = id WHERE ref_numero IS NULL`);
         await client.query(`CREATE TABLE IF NOT EXISTS aim_ticket_contador (espacio VARCHAR(10) PRIMARY KEY, ultimo INTEGER NOT NULL)`);
         await client.query(`INSERT INTO aim_ticket_contador (espacio, ultimo)
@@ -369,7 +369,7 @@ async function initDb() {
             CREATE OR REPLACE FUNCTION aim_ticket_espacio() RETURNS trigger AS $f$
             BEGIN
                 IF TG_OP = 'INSERT' AND NEW.espacio IS NULL THEN
-                    NEW.espacio := CASE WHEN COALESCE(NEW.app_label, '{}') && ARRAY['Aim Soluciones Digitales', 'KidsNGrow']::text[] THEN 'empresa' ELSE 'aim' END;
+                    NEW.espacio := CASE WHEN COALESCE(NEW.app_label, '{}') && ARRAY['Aim Soluciones Digitales', 'KidsNGrow', 'Aim Training']::text[] THEN 'empresa' ELSE 'aim' END;
                 END IF;
                 IF TG_OP = 'INSERT' OR (OLD.espacio IS NOT NULL AND NEW.espacio IS DISTINCT FROM OLD.espacio) THEN
                     INSERT INTO aim_ticket_contador (espacio, ultimo) VALUES (NEW.espacio, 1)
@@ -615,6 +615,19 @@ async function initDb() {
         await client.query(`CREATE INDEX IF NOT EXISTS ix_ticket_historial ON aim_ticket_historial (ticket_id, created_at)`);
         // Desde qué app se hizo un cambio que no pasa por la web (lo apunta el trigger de abajo).
         await client.query(`ALTER TABLE aim_ticket_historial ADD COLUMN IF NOT EXISTS origen VARCHAR(40)`);
+        // Aim Training pasa a ser de Aim Soluciones Digitales (10/12/2026): sus tickets
+        // que siguieran en Aim Education se mueven a ese apartado (el trigger les da su
+        // número ASD) y queda apuntado en su historial. Si ya están movidos, no hace nada.
+        await client.query(`
+            WITH antes AS (
+                SELECT id, ref_numero FROM tickets_registrosoporte
+                WHERE 'Aim Training' = ANY(COALESCE(app_label, '{}')) AND COALESCE(espacio, 'aim') = 'aim' ORDER BY created_at, id
+            ), mov AS (
+                UPDATE tickets_registrosoporte t SET espacio = 'empresa' FROM antes a WHERE t.id = a.id RETURNING t.id, t.ref_numero
+            )
+            INSERT INTO aim_ticket_historial (ticket_id, campo, antes, despues, origen)
+            SELECT m.id, 'apartado', 'Aim Education (AE-' || a.ref_numero || ')', 'Aim Soluciones Digitales (ASD-' || m.ref_numero || ')', 'Aim Training pasa a Aim Soluciones'
+            FROM mov m JOIN antes a ON a.id = m.id`);
 
         // ── Soporte: mejoras de noviembre de 2026 ──
         // Los de la empresa, renumerados una vez: ASD-1, ASD-2… por orden de
@@ -16859,8 +16872,9 @@ const PRIORIDADES_TICKET = { low: 'Baja', medium: 'Media', high: 'Alta' };
 // Desde el #657 cada ticket lleva su apartado en la columna «espacio» (la pone
 // un trigger al crearlo) y no se mezcla: las etiquetas de un apartado no valen
 // en el otro, y pasar un ticket al otro apartado es una acción aparte («Mover»).
-const APPS_EMPRESA = ['Aim Soluciones Digitales', 'KidsNGrow'];
-const APPS_AIM = ['Aim Education', 'Learning Dungeon', 'Aim Training', 'Aim Brickslab', 'Aim Artemis', 'Aim Eventos', 'General/A Futuro'];
+// Aim Training es de Aim Soluciones Digitales desde el 10/12/2026.
+const APPS_EMPRESA = ['Aim Soluciones Digitales', 'KidsNGrow', 'Aim Training'];
+const APPS_AIM = ['Aim Education', 'Learning Dungeon', 'Aim Brickslab', 'Aim Artemis', 'Aim Eventos', 'General/A Futuro'];
 const SQL_TICKET_EMPRESA = (a) => `(COALESCE(${a}.espacio, 'aim') = 'empresa')`;
 // El trozo de WHERE que deja fuera los de la empresa a quien no puede verlos.
 const sinEmpresaSi = (req, a = 's') => (permisos(req).soporteEmpresa ? '' : `AND NOT ${SQL_TICKET_EMPRESA(a)}`);

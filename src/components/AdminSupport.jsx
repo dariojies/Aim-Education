@@ -25,7 +25,7 @@ const APPS = ['Aim Education', 'Learning Dungeon', 'Aim Training', 'Aim Bricksla
 // Los de Aim Soluciones Digitales (las academias que compran la web, y
 // KidsNGrow) van en su propio apartado y solo los ve el Equipo IT (y los
 // superadmin): el servidor ni se los manda a los demás.
-const APPS_EMPRESA = ['Aim Soluciones Digitales', 'KidsNGrow'];
+const APPS_EMPRESA = ['Aim Soluciones Digitales', 'KidsNGrow', 'Aim Training'];
 const APPS_AIM = APPS.filter(a => !APPS_EMPRESA.includes(a));
 // El apartado lo dice el servidor (columna «espacio»); las etiquetas, solo si falta.
 const esEmpresa = (t) => (t.espacio ? t.espacio === 'empresa' : (t.app_label || []).some(a => APPS_EMPRESA.includes(a)));
