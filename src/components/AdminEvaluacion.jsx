@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { I } from './Icons.jsx';
 import { fmtFechaLarga } from '../fechas.js';
 
@@ -95,7 +95,7 @@ export default function AdminEvaluacion({ showToast }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-3)', maxWidth: 760 }}>
-        Cada sesión se evalúa con 1 a 3 estrellas por alumno en la categoría que se trabaja ese día; al final del trimestre la media se convierte en una nota sobre 5. Es una prueba: <b>las familias no ven nada</b> de esto.
+        Cada sesión se evalúa con 1 a 3 estrellas por alumno en la categoría que se trabaja ese día.
       </p>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {pestanas.map(([id, l]) => (
@@ -473,6 +473,30 @@ function ElegirDelFichero({ fichero, cats, onElegir, onCerrar }) {
   );
 }
 
+// Las observaciones del profe para el boletín (AE-667): se guardan al salir del cuadro.
+function Observaciones({ grupo, curso, t, alumno }) {
+  const [texto, setTexto] = useState(alumno.observaciones || '');
+  const [estado, setEstado] = useState('');
+  const guardado = useRef(alumno.observaciones || '');
+  useEffect(() => { setTexto(alumno.observaciones || ''); guardado.current = alumno.observaciones || ''; setEstado(''); }, [alumno.id, alumno.observaciones, curso, t]);
+  async function guardar() {
+    if (texto === guardado.current && estado !== 'error') return;
+    setEstado('guardando');
+    try {
+      await api('/api/admin/evaluacion/observacion', { method: 'PUT', body: { grupo, curso, t, alumno: alumno.id, texto } });
+      guardado.current = texto;
+      setEstado('guardado');
+    } catch { setEstado('error'); }
+  }
+  return (
+    <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--ink-3)' }}>
+      <span>Observaciones para el boletín {estado === 'guardando' ? '· guardando…' : estado === 'guardado' ? '· guardado' : estado === 'error' ? '· no se ha podido guardar' : ''}</span>
+      <textarea value={texto} onChange={e => { setTexto(e.target.value); setEstado(''); }} onBlur={guardar} rows={3} maxLength={4000}
+        placeholder="Cómo ha ido el trimestre, en qué tiene que mejorar…" style={{ ...campo, width: '100%', fontWeight: 400, color: 'var(--ink)', resize: 'vertical', fontFamily: 'inherit' }} />
+    </label>
+  );
+}
+
 // ── Notas del trimestre ─────────────────────────────────────────────────────
 function Trimestre() {
   const [grupos, setGrupos] = useState(null);
@@ -506,36 +530,39 @@ function Trimestre() {
       {error && <p style={{ color: 'var(--orange)', fontSize: 14 }}>{error}</p>}
       {!grupo ? <p style={suave}>Elige una clase para ver sus notas.</p> : !datos && !error ? <p style={suave}>Cargando…</p> : datos && (
         <div style={caja}>
-          <span style={suave}>{datos.sesiones} sesi{datos.sesiones === 1 ? 'ón' : 'ones'} del {datos.desde.split('-').reverse().join('/')} al {datos.hasta.split('-').reverse().join('/')}. Nota sobre 5: la media de estrellas ÷ 3 × 5, a media estrella.</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={suave}>{datos.sesiones} sesi{datos.sesiones === 1 ? 'ón' : 'ones'} del {datos.desde.split('-').reverse().join('/')} al {datos.hasta.split('-').reverse().join('/')}.</span>
+            {datos.alumnos.length > 0 && (
+              <a className="btn btn-primary btn-sm" href={`/api/admin/evaluacion/boletin?grupo=${grupo}&curso=${curso}&t=${t}`} target="_blank" rel="noopener">Boletines de la clase (PDF)</a>
+            )}
+          </div>
           {!datos.alumnos.length ? <p style={{ margin: 0, ...suave }}>Aún no hay notas en este trimestre.</p> : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 14 }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left', padding: '6px 8px', fontSize: 12, color: 'var(--ink-3)' }}>Alumno</th>
-                    {datos.categorias.map(k => <th key={k.id} style={{ padding: '6px 8px', fontSize: 12, color: 'var(--purple)', whiteSpace: 'nowrap' }}>{k.nombre}</th>)}
-                    <th style={{ padding: '6px 8px', fontSize: 12, color: 'var(--ink)' }}>Global</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {datos.alumnos.map(a => (
-                    <tr key={a.id} style={{ borderTop: '1px solid var(--line)' }}>
-                      <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{a.nombre}</td>
-                      {datos.categorias.map(k => {
-                        const c = a.categorias[k.id];
-                        return (
-                          <td key={k.id} style={{ padding: '6px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {c ? <span title={`Media ${String(c.media).replace('.', ',')} de 3 en ${c.veces} sesi${c.veces === 1 ? 'ón' : 'ones'}`}>
-                              <Estrellas valor={c.nota} max={5} soloVer tam={15} /> <b style={{ fontSize: 12 }}>{String(c.nota).replace('.', ',')}</b>
-                            </span> : <span style={suave}>—</span>}
-                          </td>
-                        );
-                      })}
-                      <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 800 }}>{a.global != null ? String(a.global).replace('.', ',') : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            // Una tarjeta por alumno (nada que se deslice de lado): sus notas, sus
+            // observaciones para el boletín (AE-667) y su boletín.
+            <div style={{ display: 'grid', gap: 10 }}>
+              {datos.alumnos.map(a => (
+                <div key={a.id} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '10px 12px', background: 'var(--bg-2)', display: 'grid', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <b style={{ fontSize: 15 }}>{a.nombre}</b>
+                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      {a.global != null && <span style={{ fontSize: 13 }}>Global <b>{String(a.global).replace('.', ',')}</b></span>}
+                      <a className="btn btn-outline btn-sm" href={`/api/admin/evaluacion/boletin?grupo=${grupo}&curso=${curso}&t=${t}&alumno=${a.id}`} target="_blank" rel="noopener">Boletín</a>
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 6 }}>
+                    {datos.categorias.map(k => {
+                      const c = a.categorias[k.id];
+                      return (
+                        <div key={k.id} style={{ fontSize: 13 }} title={c ? `Media ${String(c.media).replace('.', ',')} de 3 en ${c.veces} sesi${c.veces === 1 ? 'ón' : 'ones'}` : 'Sin notas'}>
+                          <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--purple)' }}>{k.nombre}</span>
+                          {c ? <span><Estrellas valor={c.nota} max={5} soloVer tam={15} /> <b style={{ fontSize: 12 }}>{String(c.nota).replace('.', ',')}</b></span> : <span style={suave}>—</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <Observaciones grupo={grupo} curso={curso} t={t} alumno={a} />
+                </div>
+              ))}
             </div>
           )}
         </div>

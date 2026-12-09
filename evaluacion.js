@@ -17,6 +17,7 @@
 // Es una prueba interna: las familias no ven nada de esto.
 // ─────────────────────────────────────────────────────────────────────────────
 import express from 'express';
+import { generarBoletinesPdf, TRIMESTRE_EN } from './boletin-pdf.js';
 
 // Las categorías con las que empieza el inglés (se pueden cambiar).
 const CATEGORIAS_INGLES = ['Speaking', 'Listening', 'Reading', 'Writing', 'Use of English'];
@@ -85,6 +86,18 @@ export async function crearTablasEvaluacion(client) {
             actualizado_por UUID REFERENCES users(user_id) ON DELETE SET NULL,
             actualizado_at TIMESTAMPTZ DEFAULT NOW(),
             PRIMARY KEY (sesion_id, student_id, categoria_id)
+        )`);
+    // Las observaciones del profe para el boletín (AE-667): una por alumno, clase y trimestre.
+    await client.query(`
+        CREATE TABLE IF NOT EXISTS aim_eval_observaciones (
+            group_id UUID NOT NULL,
+            student_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            curso SMALLINT NOT NULL,
+            trimestre SMALLINT NOT NULL CHECK (trimestre BETWEEN 1 AND 3),
+            texto TEXT NOT NULL DEFAULT '',
+            actualizado_por UUID REFERENCES users(user_id) ON DELETE SET NULL,
+            actualizado_at TIMESTAMPTZ DEFAULT NOW(),
+            PRIMARY KEY (group_id, student_id, curso, trimestre)
         )`);
 }
 
@@ -508,11 +521,7 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
                  GROUP BY 1, 2, 3 ORDER BY 2`, [g.group_id, desde, hasta]);
             const sesiones = (await pool.query(
                 `SELECT COUNT(*)::int n FROM aim_eval_sesiones WHERE group_id = $1 AND fecha BETWEEN $2::date AND $3::date`, [g.group_id, desde, hasta])).rows[0].n;
-            const alumnos = new Map();
-            for (const x of r.rows) {
-                if (!alumnos.has(x.student_id)) alumnos.set(x.student_id, { id: x.student_id, nombre: x.nombre, categorias: {} });
-                alumnos.get(x.student_id).categorias[x.categoria_id] = { media: Math.round(x.media * 100) / 100, veces: x.veces, nota: notaSobre5(x.media) };
-            }
+            const alumnos = await alumnosDelTrimestre(g, curso, t, r.rows);
             // La nota global: la media de las notas de sus categorías.
             const lista = [...alumnos.values()].map(a => {
                 const notas = Object.values(a.categorias).map(c => c.nota);
@@ -520,6 +529,69 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
             });
             res.set('Cache-Control', 'no-store');
             res.json({ curso, t, desde, hasta, sesiones, categorias: await curriculo(g.activity_id), alumnos: lista });
+        } catch (err) { fallo(res, err); }
+    });
+
+    // Los alumnos del trimestre: los que tienen notas y los que tienen observaciones.
+    async function alumnosDelTrimestre(g, curso, t, filas) {
+        const alumnos = new Map();
+        for (const x of filas) {
+            if (!alumnos.has(x.student_id)) alumnos.set(x.student_id, { id: x.student_id, nombre: x.nombre, categorias: {}, observaciones: '' });
+            alumnos.get(x.student_id).categorias[x.categoria_id] = { media: Math.round(x.media * 100) / 100, veces: x.veces, nota: notaSobre5(x.media) };
+        }
+        const obs = await pool.query(
+            `SELECT o.student_id, o.texto, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS nombre FROM aim_eval_observaciones o JOIN users u ON u.user_id = o.student_id
+             WHERE o.group_id = $1 AND o.curso = $2 AND o.trimestre = $3`, [g.group_id, curso, t]);
+        for (const o of obs.rows) {
+            if (!alumnos.has(o.student_id)) alumnos.set(o.student_id, { id: o.student_id, nombre: o.nombre, categorias: {}, observaciones: '' });
+            alumnos.get(o.student_id).observaciones = o.texto || '';
+        }
+        return new Map([...alumnos.entries()].sort((a, b) => a[1].nombre.localeCompare(b[1].nombre, 'es')));
+    }
+    const cursoYTrimestre = (q) => {
+        const actual = trimestreDeFecha(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }));
+        return { curso: /^\d{4}$/.test(String(q.curso || '')) ? Number(q.curso) : actual.curso, t: [1, 2, 3].includes(Number(q.t)) ? Number(q.t) : actual.t };
+    };
+
+    // Las observaciones de un alumno en el trimestre (las escribe quien da la clase).
+    router.put('/api/admin/evaluacion/observacion', ...ver, async (req, res) => {
+        try {
+            const g = await claseDe(req, req.body?.grupo);
+            const { curso, t } = cursoYTrimestre(req.body || {});
+            if (!UUID.test(String(req.body?.alumno || ''))) corta(400, 'Alumno no válido.');
+            const txt = texto(req.body?.texto, 4000);
+            await pool.query(
+                `INSERT INTO aim_eval_observaciones (group_id, student_id, curso, trimestre, texto, actualizado_por, actualizado_at) VALUES ($1,$2,$3,$4,$5,$6,NOW())
+                 ON CONFLICT (group_id, student_id, curso, trimestre) DO UPDATE SET texto = EXCLUDED.texto, actualizado_por = EXCLUDED.actualizado_por, actualizado_at = NOW()`,
+                [g.group_id, req.body.alumno, curso, t, txt, req.userSession.userId]);
+            res.json({ ok: true });
+        } catch (err) { fallo(res, err); }
+    });
+
+    // El boletín en PDF: de toda la clase (una página por alumno) o de uno (?alumno=).
+    router.get('/api/admin/evaluacion/boletin', ...ver, async (req, res) => {
+        try {
+            const g = await claseDe(req, req.query.grupo);
+            const { curso, t } = cursoYTrimestre(req.query);
+            const [desde, hasta] = trimestre(curso, t);
+            const r = await pool.query(
+                `SELECT n.student_id, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS nombre, n.categoria_id,
+                        AVG(n.estrellas)::float AS media, COUNT(*)::int AS veces
+                 FROM aim_eval_notas n JOIN aim_eval_sesiones s ON s.id = n.sesion_id JOIN users u ON u.user_id = n.student_id
+                 WHERE s.group_id = $1 AND s.fecha BETWEEN $2::date AND $3::date
+                 GROUP BY 1, 2, 3`, [g.group_id, desde, hasta]);
+            const cats = (await pool.query(`SELECT id, nombre FROM aim_eval_categorias WHERE activity_id = $1 ORDER BY orden, id`, [g.activity_id])).rows;
+            let lista = [...(await alumnosDelTrimestre(g, curso, t, r.rows)).values()];
+            if (req.query.alumno) lista = lista.filter(a => a.id === req.query.alumno);
+            const alumnos = lista.map(a => ({
+                nombre: a.nombre, observaciones: a.observaciones,
+                notas: cats.filter(k => a.categorias[k.id]).map(k => ({ nombre: k.nombre, nota: a.categorias[k.id].nota })),
+            }));
+            const hoy = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' });
+            const nombre = `boletin-${g.name}-${t}T-${curso}${lista.length === 1 ? `-${lista[0].nombre}` : ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-');
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename="${nombre}.pdf"`);
+            generarBoletinesPdf({ alumnos, nivel: `${g.name} (${TRIMESTRE_EN[t]})`, fecha: hoy }, res);
         } catch (err) { fallo(res, err); }
     });
 
