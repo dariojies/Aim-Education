@@ -9183,20 +9183,29 @@ app.get('/api/admin/billing/tpv/buscar', authenticateSession, requireAdmin, asyn
 // «compensación», que no es dinero y no cuenta en el arqueo de caja.
 const DIAS_PASE_EXPLORADOR = 30;
 const SQL_ES_PASE = `(c.descripcion ILIKE '%explorador%' OR c.concepto IN (SELECT concepto FROM aim_precios WHERE descripcion ILIKE '%explorador%'))`;
+// Plazo ampliado a mano para algún pase (AE-683: dirección lo autoriza cuando una
+// familia llega tarde): aim_ajustes 'pases_ampliados' = { cargoId: 'AAAA-MM-DD' }.
+async function pasesAmpliados(cliente) {
+    const v = (await cliente.query(`SELECT valor FROM aim_ajustes WHERE clave = 'pases_ampliados'`)).rows[0]?.valor || {};
+    const hoy = hoyMadrid();
+    return Object.fromEntries(Object.entries(v).filter(([, h]) => String(h) >= hoy).map(([k, h]) => [Number(k), String(h)]));
+}
 async function pasesDescontables(cliente, fam, ids = null) {
+    const ampliados = await pasesAmpliados(cliente).catch(() => ({}));
     const r = await cliente.query(
         `SELECT c.id, c.cliente_id, c.descripcion, c.importe, c.importe_bruto, c.iva_pct, c.recibo_id,
                 c.precio, c.descuento_pct, c.descuento_mens_pct,
                 rc.numero, rc.serie, rc.ejercicio, rc.fecha, u.name, u.surname
          FROM aim_cargos c JOIN aim_recibos rc ON rc.id = c.recibo_id JOIN users u ON u.user_id = c.cliente_id
          WHERE c.cliente_id = ANY($1::uuid[]) AND c.estado = 'cobrado' AND ${SQL_ES_PASE}
-           AND rc.tipo <> 'rectificativo' AND rc.fecha >= (${SQL_HOY_MADRID})::date - ${DIAS_PASE_EXPLORADOR}
+           AND rc.tipo <> 'rectificativo'
+           AND (rc.fecha >= (${SQL_HOY_MADRID})::date - ${DIAS_PASE_EXPLORADOR} OR c.id = ANY($${ids ? 3 : 2}::int[]))
            ${ids ? 'AND c.id = ANY($2::int[])' : ''}
-         ORDER BY rc.fecha`, ids ? [fam, ids] : [fam]);
+         ORDER BY rc.fecha`, ids ? [fam, ids, Object.keys(ampliados).map(Number)] : [fam, Object.keys(ampliados).map(Number)]);
     return r.rows.map(x => ({
         cargoId: x.id, reciboId: x.recibo_id, alumno: `${x.name || ''} ${x.surname || ''}`.trim(),
         factura: numeroVisible({ serie: x.serie, numero: x.numero, ejercicio: x.ejercicio, fecha: x.fecha }),
-        fecha: x.fecha, hasta: new Date(new Date(x.fecha).getTime() + DIAS_PASE_EXPLORADOR * 864e5),
+        fecha: x.fecha, hasta: ampliados[x.id] ? new Date(`${ampliados[x.id]}T23:59:59`) : new Date(new Date(x.fecha).getTime() + DIAS_PASE_EXPLORADOR * 864e5),
         // Con IVA, con la misma cuenta que la rectificativa (el pase va a 12,397 + IVA = 15 €).
         importe: x.importe_bruto != null ? r2Server(Number(x.importe_bruto))
             : tieneMilesimas(x.precio)
