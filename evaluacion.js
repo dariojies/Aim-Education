@@ -388,8 +388,11 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
                 `SELECT s.id, s.notas, s.actividades, s.updated_at, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS autor
                  FROM aim_eval_sesiones s LEFT JOIN users u ON u.user_id = s.autor_id WHERE s.group_id = $1 AND s.fecha = $2::date`, [g.group_id, fecha])).rows[0];
             const notas = s ? (await pool.query(`SELECT student_id, categoria_id, estrellas FROM aim_eval_notas WHERE sesion_id = $1`, [s.id])).rows : [];
+            // Lo que les ha parecido la clase a los alumnos (AE-666), desde el aula de la clase.
+            const v = (await pool.query(`SELECT AVG(estrellas)::float AS media, COUNT(*)::int AS n FROM aim_clase_valoraciones WHERE group_id = $1 AND fecha = $2::date`, [g.group_id, fecha]).catch(() => ({ rows: [{}] }))).rows[0];
             res.set('Cache-Control', 'no-store');
             res.json({
+                valoracion: v?.n ? { media: Math.round(v.media * 10) / 10, n: v.n } : null,
                 clase: { id: g.group_id, nombre: g.name, actividad: g.actividad, actividadId: g.activity_id },
                 categorias: await curriculo(g.activity_id),
                 sesion: s ? { id: s.id, notas: s.notas || '', actividades: s.actividades || [], autor: s.autor || null, actualizada: s.updated_at } : null,

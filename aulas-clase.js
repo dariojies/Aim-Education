@@ -28,6 +28,19 @@ const NOMBRE = (u) => `NULLIF(TRIM(CONCAT(${u}.name, ' ', COALESCE(${u}.surname,
 const hoyMadrid = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
 
 export async function crearTablasAulasClase(client) {
+    // Lo que le ha parecido la clase a cada alumno, de 1 a 5 estrellas (AE-666): solo
+    // las clases con sesión preparada en Evaluación, el día de la clase y el siguiente.
+    await client.query(`
+        CREATE TABLE IF NOT EXISTS aim_clase_valoraciones (
+            group_id UUID NOT NULL,
+            fecha DATE NOT NULL,
+            student_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            estrellas SMALLINT NOT NULL CHECK (estrellas BETWEEN 1 AND 5),
+            valorado_por UUID REFERENCES users(user_id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (group_id, fecha, student_id)
+        )`);
     await client.query(`
         CREATE TABLE IF NOT EXISTS aim_aulaclase_temas (
             id SERIAL PRIMARY KEY,
@@ -250,8 +263,10 @@ export function crearAulasClase({ pool, clubId, authenticateSession, permisos, f
             const privadosFam = tareas.length && misIds.length ? (await pool.query(
                 `SELECT post_id, alumno_id, COUNT(*)::int AS n FROM aim_aulaclase_comentarios WHERE post_id = ANY($1::int[]) AND alumno_id::text = ANY($2::text[]) GROUP BY post_id, alumno_id`, [tareas, misIds])).rows : [];
             const total = a.alumnos.length;
+            const valorar = !personal && tempo === a.activa ? await porValorar(a) : [];
             res.set('Cache-Control', 'no-store');
             res.json({
+                valorar,
                 clase: { id: a.g.group_id, nombre: a.g.name, actividad: a.g.actividad, horario: a.g.time || '', alumnos: total,
                     profes: [...new Set((Array.isArray(a.g.sessions) ? a.g.sessions : []).flatMap(s => [s?.instructorName, ...(Array.isArray(s?.instructors) ? s.instructors.map(d => d?.name) : [])]).filter(Boolean))] },
                 yo: { id: yo, rol: a.rol, puedePublicar: a.puedePublicar && tempo === a.activa, sustituto: !!a.sustituto, alumnos: a.mios },
@@ -276,6 +291,37 @@ export function crearAulasClase({ pool, clubId, authenticateSession, permisos, f
                     };
                 }),
             });
+        } catch (err) { fallo(res, err); }
+    });
+
+    // ── Valorar la clase (AE-666) ──
+    // Las clases que esta familia puede valorar ahora: las de hoy y ayer con sesión
+    // preparada en Evaluación, de cada alumno suyo que no faltó.
+    const HOY = `(now() AT TIME ZONE 'Europe/Madrid')::date`;
+    async function porValorar(a, fecha = null) {
+        if (!a.mios.length) return [];
+        const r = await pool.query(
+            `SELECT s.fecha::text AS fecha, m.id AS alumno_id, v.estrellas
+             FROM aim_eval_sesiones s CROSS JOIN unnest($2::uuid[]) AS m(id)
+             LEFT JOIN aim_clase_valoraciones v ON v.group_id = s.group_id AND v.fecha = s.fecha AND v.student_id = m.id
+             WHERE s.group_id = $1 AND s.fecha BETWEEN ${HOY} - 1 AND ${HOY} ${fecha ? 'AND s.fecha = $3::date' : ''}
+               AND NOT EXISTS (SELECT 1 FROM tul_attendance at WHERE at.group_id = s.group_id AND at.date = s.fecha AND at.student_id = m.id AND at.status = 'absent')
+             ORDER BY s.fecha DESC`, fecha ? [a.g.group_id, a.mios.map(m => m.id), fecha] : [a.g.group_id, a.mios.map(m => m.id)]);
+        return r.rows.map(x => ({ fecha: x.fecha, alumnoId: String(x.alumno_id), alumno: a.mios.find(m => m.id === String(x.alumno_id))?.nombre || '', estrellas: x.estrellas }));
+    }
+    router.post('/api/aulas-clase/:groupId/valorar', authenticateSession, express.json(), async (req, res) => {
+        try {
+            const a = await acceso(req, req.params.groupId, { familia: true });
+            const fecha = String(req.body?.fecha || ''), alumnoId = String(req.body?.alumnoId || ''), estrellas = Number(req.body?.estrellas);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !UUID.test(alumnoId)) corta(400, 'Faltan datos.');
+            if (!(Number.isInteger(estrellas) && estrellas >= 1 && estrellas <= 5)) corta(400, 'De 1 a 5 estrellas.');
+            const ok = (await porValorar(a, fecha)).some(x => x.alumnoId === alumnoId);
+            if (!ok) corta(409, 'Esa clase ya no se puede valorar.');
+            await pool.query(
+                `INSERT INTO aim_clase_valoraciones (group_id, fecha, student_id, estrellas, valorado_por) VALUES ($1, $2::date, $3, $4, $5)
+                 ON CONFLICT (group_id, fecha, student_id) DO UPDATE SET estrellas = EXCLUDED.estrellas, valorado_por = EXCLUDED.valorado_por, updated_at = NOW()`,
+                [a.g.group_id, fecha, alumnoId, estrellas, yoDe(req)]);
+            res.json({ ok: true });
         } catch (err) { fallo(res, err); }
     });
 

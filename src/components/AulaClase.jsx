@@ -356,6 +356,45 @@ function Tarea({ postId, ambito, onCerrar, onCambio, avisar }) {
 }
 
 // ── Una publicación del tablón ──
+// Valorar la clase de 1 a 5 estrellas (AE-666), una vez por alumno y clase; se
+// puede cambiar mientras dure (el día de la clase y el siguiente).
+function ValorarClase({ grupoId, lista, onHecho, avisar }) {
+  const [enviando, setEnviando] = useState(null);
+  const dia = (f) => {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+    return f === hoy ? 'de hoy' : `del ${new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' })}`;
+  };
+  async function valorar(x, estrellas) {
+    setEnviando(`${x.fecha}|${x.alumnoId}`);
+    try { await pedir(`/api/aulas-clase/${grupoId}/valorar`, conJson('POST', { fecha: x.fecha, alumnoId: x.alumnoId, estrellas })); onHecho?.(); }
+    catch (e) { avisar(e.message); }
+    finally { setEnviando(null); }
+  }
+  const varios = new Set(lista.map(x => x.alumnoId)).size > 1;
+  return (
+    <div style={{ ...tarjeta, padding: '14px 16px', display: 'grid', gap: 10, border: '1px solid color-mix(in oklab, #f7b500 45%, var(--line))', background: 'color-mix(in oklab, #f7b500 7%, var(--bg-2))' }}>
+      {lista.map(x => {
+        const clave = `${x.fecha}|${x.alumnoId}`;
+        return (
+          <div key={clave} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 0 }}>
+              <b style={{ fontSize: 15 }}>¿Qué te ha parecido la clase {dia(x.fecha)}?</b>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{varios ? `${x.alumno} · ` : ''}{x.estrellas ? '¡Gracias! Puedes cambiarla hasta mañana.' : 'Toca las estrellas: 1 = no me ha gustado, 5 = me ha encantado.'}</div>
+            </div>
+            <div role="radiogroup" aria-label={`Valoración de ${x.alumno}`} style={{ display: 'flex', gap: 2 }}>
+              {[1, 2, 3, 4, 5].map(n => (
+                <button key={n} type="button" role="radio" aria-checked={x.estrellas === n} aria-label={`${n} estrella${n > 1 ? 's' : ''}`} disabled={enviando === clave}
+                  onClick={() => valorar(x, n)}
+                  style={{ border: 0, background: 'none', padding: '2px 3px', cursor: 'pointer', fontSize: 30, lineHeight: 1, color: (x.estrellas || 0) >= n ? '#f7b500' : 'color-mix(in oklab, var(--ink-3) 40%, transparent)' }}>★</button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Publicacion({ p, d, ambito, onEditar, onCambio, avisar, onTarea }) {
   const [verTodos, setVerTodos] = useState(false);
   const [comentario, setComentario] = useState('');
@@ -561,6 +600,8 @@ export function AulaDeClase({ grupoId, ambito = 'equipo', onVolver, showToast })
       {pasada && <div style={{ ...tarjeta, padding: '10px 14px', fontSize: 13, background: '#fff8ec' }}>Estás viendo el curso <b>{temp?.nombre}</b>: lo que se trabajó entonces. Ya no se publica ni se entrega.</div>}
       {equipo && d.yo.sustituto && !d.yo.puedePublicar && !pasada && <div style={{ ...tarjeta, padding: '10px 14px', fontSize: 13 }}>Sustituyes en esta clase: podrás publicar el día que la des.</div>}
 
+      {/* ¿Qué te ha parecido la clase? (AE-666): la de hoy o la de ayer, si tenía sesión preparada. */}
+      {!equipo && d.valorar?.length > 0 && <ValorarClase grupoId={d.clase.id} lista={d.valorar} onHecho={cargar} avisar={avisar} />}
       {tab === 'tablon' && (
         <div style={{ display: 'grid', gridTemplateColumns: estrecho ? '1fr' : '240px minmax(0, 1fr)', gap: 18, alignItems: 'start' }}>
           {lateral}

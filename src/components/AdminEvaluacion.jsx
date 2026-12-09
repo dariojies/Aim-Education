@@ -353,6 +353,12 @@ function Sesion({ clase, fecha, onVolver, showToast }) {
         <button className="btn btn-sm btn-outline" onClick={() => { if (!sucio || window.confirm('Hay cambios sin guardar. ¿Salir igualmente?')) onVolver(); }}>← Clases</button>
         <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>{datos.clase.nombre}</h3>
         <span style={suave}>{datos.clase.actividad} · <span style={{ textTransform: 'capitalize' }}>{fmtFechaLarga(fecha + 'T12:00:00')}</span></span>
+        {/* Lo que les ha parecido a los alumnos (AE-666), desde el aula de la clase. */}
+        {datos.valoracion && (
+          <span title="Lo que han puesto los alumnos o sus familias en el aula de la clase" style={{ fontSize: 13, fontWeight: 700, color: '#b45309', background: 'color-mix(in oklab, #f7b500 16%, var(--bg-2))', borderRadius: 999, padding: '3px 10px' }}>
+            ★ {String(datos.valoracion.media).replace('.', ',')} de 5 · {datos.valoracion.n} {datos.valoracion.n === 1 ? 'valoración' : 'valoraciones'}
+          </span>
+        )}
         <div style={{ flex: 1 }} />
         {sucio && <span style={{ fontSize: 12, fontWeight: 700, color: '#b45309' }}>Sin guardar</span>}
         <button className="btn btn-sm btn-primary" onClick={guardar} disabled={guardando || !sucio}>{guardando ? 'Guardando…' : 'Guardar sesión'}</button>
