@@ -15250,6 +15250,25 @@ async function lineasDeRecibos(ids) {
     return mapa;
 }
 
+// Las últimas clases de un alumno con la asistencia apuntada (AE-665): para verlo
+// de un vistazo en su ficha. Lo ven también los profes (no lleva dinero).
+app.get('/api/admin/alumnos/:id/ultimas-clases', authenticateSession, requireSeccion('students'), async (req, res) => {
+    try {
+        const n = Math.min(20, Math.max(1, Number(req.query.n) || 6));
+        const r = await pool.query(
+            `SELECT at.date::text AS fecha, at.status, g.name AS grupo, a.name AS actividad
+             FROM tul_attendance at JOIN tul_groups g ON g.group_id = at.group_id
+             LEFT JOIN tul_activities a ON a.activity_id = g.activity_id
+             WHERE at.student_id = $1 AND at.status IN ('present', 'late', 'absent') AND at.date <= ${SQL_HOY_MADRID}
+             ORDER BY at.date DESC, g.name LIMIT $2`, [req.params.id, n]);
+        res.set('Cache-Control', 'no-store');
+        res.json(r.rows);
+    } catch (err) {
+        console.error('[últimas clases]', err.message);
+        res.status(500).json({ error: 'No se han podido cargar.' });
+    }
+});
+
 app.get('/api/admin/alumnos/:id/ficha360', authenticateSession, requirePermiso('editarAlumnos'), async (req, res) => {
     const id = req.params.id;
     try {

@@ -32,6 +32,7 @@ import PasarListaClases from './PasarListaClases.jsx';
 import Fichaje from './Fichaje.jsx';
 import Campanita from './Campanita.jsx';
 import FichaAlumnoClases, { edadDe, Insignia } from './FichaAlumnoClases.jsx';
+import UltimasClases from './UltimasClases.jsx';
 import AdminFamilias from './AdminFamilias.jsx';
 import AdminExamenes from './AdminExamenes.jsx';
 import FichaAlumno360 from './FichaAlumno360.jsx';
@@ -7265,7 +7266,7 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
               /admin/clases/lista/<grupo>?fecha= (Mi día, Resumen) abren esa clase. */}
           {ver("pasarlista") && (
             <div className="panel" style={{ display: 'grid', gap: 12 }}>
-              <PasarListaClases showToast={showToast} abrir={abrirLista} />
+              <PasarListaClases showToast={showToast} abrir={abrirLista} onAbrirFicha={abrirFicha} />
             </div>
           )}
           {ver("classes") && (
@@ -7593,6 +7594,8 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
                       <FichaAlumnoClases key={editingItem.id} studentId={editingItem.id} nacimiento={editingItem.birthday}
                         nombre={nombre} showToast={showToast}
                         onAbrirFamiliar={f => saltarAFicha({ id: f.familiarId, nombre: `${f.nombre} ${f.apellidos || ''}`.trim() })} />
+                      {/* Las últimas clases con su asistencia (AE-665): también para los profes. */}
+                      <UltimasClases studentId={editingItem.id} />
                       {/* Ficha 360º (ticket #222): económico, asistencia y resumen anual.
                           Lleva dinero, así que solo el personal del club. */}
                       {permisos.editarAlumnos && <FichaAlumno360 studentId={editingItem.id} />}

@@ -41,7 +41,7 @@ const ESTADOS = [
   ['absent', 'Faltó', 'var(--orange)'],
 ];
 
-export default function PasarListaClases({ showToast, abrir = null }) {
+export default function PasarListaClases({ showToast, abrir = null, onAbrirFicha = null }) {
   const [fecha, setFecha] = useState(abrir?.fecha || hoyISO());
   const [clases, setClases] = useState([]);
   // Quien ve las clases de todo el club puede quedarse con las suyas (#407).
@@ -410,7 +410,7 @@ export default function PasarListaClases({ showToast, abrir = null }) {
               {titulo && meta.speaking && <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink-2)' }}>{titulo} ({lista.length})</div>}
               {titulo && !meta.speaking && <TituloSubgrupo subgrupo={titulo} n={lista.length} />}
               <div className="camp-card-grid">
-                {lista.map(a => <TarjetaAlumno key={a.id} a={a} onMarcar={marcar} onQuitarReserva={quitarReserva} />)}
+                {lista.map(a => <TarjetaAlumno key={a.id} a={a} onMarcar={marcar} onQuitarReserva={quitarReserva} onAbrirFicha={onAbrirFicha} />)}
               </div>
             </div>
           ))}
@@ -494,15 +494,23 @@ function FormAvisoSecretaria({ clase, fecha, alumnos, showToast, onCerrar }) {
   );
 }
 
-function TarjetaAlumno({ a, onMarcar, onQuitarReserva }) {
+function TarjetaAlumno({ a, onMarcar, onQuitarReserva, onAbrirFicha }) {
   return (
     <div style={{ background: 'var(--bg-2)', border: `1px solid ${a.reservaId ? 'color-mix(in oklab, var(--purple) 35%, var(--line))' : 'var(--line)'}`, borderRadius: 12, padding: '10px 12px', display: 'grid', gap: 8 }}>
       <div>
         {/* La edad, siempre a la vista: si el nombre es largo, se recorta el nombre. */}
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0, fontWeight: a.cumpleHoy ? 800 : 700, fontSize: 13, color: a.cumpleHoy ? COLOR_CUMPLE : (a.status === 'absent' ? 'var(--ink-3)' : 'var(--ink)') }}>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
-            {a.cumpleHoy && <span title="¡Hoy es su cumpleaños!" style={{ marginRight: 3 }}>👑</span>}{a.nombre}{a.cumpleHoy && ' 🎂'}
-          </span>
+          {/* Tocando el nombre se abre su ficha (AE-665), con sus últimas clases. */}
+          {onAbrirFicha ? (
+            <button type="button" onClick={() => onAbrirFicha({ id: a.id, name: a.nombre })} title="Ver su ficha"
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'left', textDecoration: 'underline', textDecorationColor: 'color-mix(in oklab, currentColor 30%, transparent)', textUnderlineOffset: 3 }}>
+              {a.cumpleHoy && <span title="¡Hoy es su cumpleaños!" style={{ marginRight: 3 }}>👑</span>}{a.nombre}{a.cumpleHoy && ' 🎂'}
+            </button>
+          ) : (
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+              {a.cumpleHoy && <span title="¡Hoy es su cumpleaños!" style={{ marginRight: 3 }}>👑</span>}{a.nombre}{a.cumpleHoy && ' 🎂'}
+            </span>
+          )}
           {a.edad != null && <span style={{ flex: 'none', fontWeight: 600, fontSize: 11.5, color: a.cumpleHoy ? COLOR_CUMPLE : 'var(--ink-3)' }}>· {a.edad} {a.edad === 1 ? 'año' : 'años'}</span>}
         </div>
         {a.cinturon && <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{a.cinturon}</div>}
