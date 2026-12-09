@@ -33,6 +33,7 @@ import Fichaje from './Fichaje.jsx';
 import Campanita from './Campanita.jsx';
 import FichaAlumnoClases, { edadDe, Insignia } from './FichaAlumnoClases.jsx';
 import UltimasClases from './UltimasClases.jsx';
+import ModoDiscreto from './ModoDiscreto.jsx';
 import AdminFamilias from './AdminFamilias.jsx';
 import AdminExamenes from './AdminExamenes.jsx';
 import FichaAlumno360 from './FichaAlumno360.jsx';
@@ -7224,6 +7225,8 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
                   hacer (solo avisaba de «próximamente») y un «Nuevo» que solo
                   servía en Alumnos y en Noticias y en el resto no hacía nada:
                   ahora cada apartado que crea algo lleva su propio botón. */}
+              {/* Modo discreto (AE-684): difumina las cifras de dinero si hay gente delante. */}
+              <ModoDiscreto />
               <Campanita panel onIr={(destino) => go(destino)} />
             </div>
           </div>
