@@ -76,6 +76,7 @@ const PublicLegal = perezoso(() => import('./components/PublicLegal'));
 const PublicContacto = perezoso(() => import('./components/PublicContacto'));
 const BrickslabPublico = perezoso(() => import('./components/Brickslab.jsx'));
 const PublicConocenos = perezoso(() => import('./components/PublicConocenos'));
+const PublicPreguntas = perezoso(() => import('./components/PublicPreguntas'));
 import { CookieBanner, registrarVisita } from './components/Cookies';
 import AvisosWeb from './components/AvisosWeb';
 import { esApp, desactivarAvisos, revisarAvisosTrasEntrar } from './app-movil';
@@ -260,6 +261,8 @@ export default function App() {
     screen = <BrickslabPublico />;
   } else if (pathname === '/conocenos') {
     screen = <PublicConocenos />;
+  } else if (pathname === '/preguntas') {
+    screen = <PublicPreguntas />;
   } else if (pathname === '/noticias') {
     screen = <PublicNews />;
   } else if (seg[0] === 'noticias' && seg[1]) {

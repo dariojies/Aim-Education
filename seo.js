@@ -20,6 +20,7 @@ import fs from 'fs';
 import { textoDeHtml, cuerpoHtml } from './noticias-html.js';
 import { ACTIVITIES } from './src/actividadesWeb.js';
 import { DOCS_LEGALES } from './src/legal/textos.js';
+import { preguntasFrecuentes, textoRespuesta } from './src/preguntasFrecuentes.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const corto = (s, n = 160) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : t; };
@@ -35,7 +36,7 @@ export const NEGOCIO = {
 // Las secciones de la web, para los enlaces del contenido previo.
 const SECCIONES = [['/', 'Inicio'], ['/actividades', 'Actividades'], ['/campamento', 'Campamento de verano'], ['/calendario', 'Calendario'],
     ['/noticias', 'Noticias'], ['/blog', 'Blog'], ['/aula', 'Aula virtual'], ['/tienda', 'Tienda'], ['/brickslab', 'Brickslab y Biblioteca'],
-    ['/conocenos', 'Conócenos'], ['/contacto', 'Contacto']];
+    ['/conocenos', 'Conócenos'], ['/preguntas', 'Preguntas frecuentes'], ['/contacto', 'Contacto']];
 // Las páginas fijas: título y descripción para Google. El título, de 50 a 60
 // letras, y la descripción, de 120 a 160: más largos, Google los corta. Los
 // títulos dicen qué se busca y dónde (auditoría SEO de dic. 2026: «Blog»,
@@ -51,6 +52,8 @@ const FIJAS = {
     '/calendario': { titulo: 'Calendario de eventos en Algeciras', h1: 'Calendario', descripcion: 'Los eventos, exámenes de cinturón, competiciones, talleres y fechas importantes de Aim Education en Algeciras, con su hora, lugar y precio.' },
     '/conocenos': { titulo: 'Quiénes somos: academia en Algeciras', h1: 'Conócenos', descripcion: 'Quiénes somos: el equipo y la forma de trabajar de Aim Education, academia de deporte, idiomas y educación en Algeciras.' },
     '/contacto': { titulo: 'Contacto y cómo llegar en Algeciras', h1: 'Contacto', descripcion: `Escríbenos o llámanos: ${NEGOCIO.telefono}. Estamos en ${NEGOCIO.calle}, ${NEGOCIO.cp} ${NEGOCIO.ciudad} (${NEGOCIO.provincia}).` },
+    '/preguntas': { titulo: 'Preguntas frecuentes: edades, precios y clases', h1: 'Preguntas frecuentes',
+        descripcion: 'Lo que preguntan las familias: a qué edad empezar, cómo probar con el Pase Explorador, descuentos, pagos, exámenes y horarios en Aim Education, Algeciras.' },
     '/brickslab': { titulo: 'Brickslab: LEGO y libros para llevar a casa', h1: 'Brickslab y Biblioteca', descripcion: 'Sets de LEGO y libros para reservar y llevarse a casa en Aim Education, Algeciras: se eligen en la web, se recogen en el local y se disfrutan en familia.' },
     '/biblioteca': { titulo: 'Brickslab: LEGO y libros para llevar a casa', h1: 'Brickslab y Biblioteca', descripcion: 'Sets de LEGO y libros para reservar y llevarse a casa en Aim Education, Algeciras: se eligen en la web, se recogen en el local y se disfrutan en familia.', canonica: '/brickslab' },
     '/noticias': { titulo: 'Noticias de la academia en Algeciras', descripcion: 'Noticias, eventos, convocatorias y novedades de Aim Education en Algeciras.' },
@@ -224,7 +227,7 @@ export function crearSeo({ pool, urlBase, archivoIndex, clasesPublicas }) {
     // elegido otra canónica»): /Actividades y /actividades/ llevan a
     // /actividades, e /index.html a la portada. Solo en las secciones públicas:
     // los enlaces con claves (bajas, clases individuales…) distinguen mayúsculas.
-    const SECCIONES_PUBLICAS = new Set(['actividades', 'campamento', 'calendario', 'legal', 'contacto', 'brickslab', 'biblioteca', 'conocenos', 'noticias', 'blog', 'tienda', 'aula']);
+    const SECCIONES_PUBLICAS = new Set(['actividades', 'campamento', 'calendario', 'legal', 'contacto', 'brickslab', 'biblioteca', 'conocenos', 'preguntas', 'noticias', 'blog', 'tienda', 'aula']);
     router.use((req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
@@ -302,6 +305,24 @@ export function crearSeo({ pool, urlBase, archivoIndex, clasesPublicas }) {
             };
         }));
     }
+
+    // ── Preguntas frecuentes: las mismas de la página, y como FAQPage ──
+    router.get('/preguntas', pagina(async () => {
+        // Los precios del Pase Explorador y de la matrícula, del catálogo (como /api/landing).
+        const prs = (await pool.query(`SELECT concepto, precio, iva_pct FROM aim_precios WHERE concepto IN ('00015', '00000') AND activo = true`).catch(() => ({ rows: [] }))).rows;
+        const euros = (c) => { const x = prs.find(r => r.concepto === c); if (!x) return null; const n = Math.round(Number(x.precio) * (1 + Number(x.iva_pct) / 100) * 100) / 100; return n ? `${n.toLocaleString('es-ES', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}\u00a0€` : null; };
+        const temas = preguntasFrecuentes({ pase: euros('00015'), matricula: euros('00000') });
+        const f = FIJAS['/preguntas'];
+        const html = (r) => r.map(x => (typeof x === 'string' ? esc(x) : `<a href="${esc(x.href)}">${esc(x.a)}</a>`)).join('');
+        return {
+            ...f,
+            jsonld: [migas([['/', 'Inicio'], ['/preguntas', f.h1]]), {
+                '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: 'es-ES',
+                mainEntity: temas.flatMap(t => t.preguntas).map(q => ({ '@type': 'Question', name: q.p, acceptedAnswer: { '@type': 'Answer', text: textoRespuesta(q.r) } })),
+            }],
+            contenido: previo({ h1: f.h1, intro: f.descripcion, cuerpo: temas.map(t => `<h2>${esc(t.tema)}</h2>${t.preguntas.map(q => `<h3>${esc(q.p)}</h3><p>${html(q.r)}</p>`).join('')}`).join('') }),
+        };
+    }));
 
     // ── Textos legales (cada uno con su título, su canónica y su texto: antes
     // salían con los de la portada y Google los tomaba por copias suyas) ──
@@ -438,7 +459,7 @@ export function crearSeo({ pool, urlBase, archivoIndex, clasesPublicas }) {
     });
     router.get('/sitemap.xml', async (req, res) => {
         try {
-            const fijas = ['/', '/actividades', '/campamento', '/calendario', '/noticias', '/blog', '/aula', '/tienda', '/brickslab', '/conocenos', '/contacto'];
+            const fijas = ['/', '/actividades', '/campamento', '/calendario', '/noticias', '/blog', '/aula', '/tienda', '/brickslab', '/conocenos', '/preguntas', '/contacto'];
             const [posts, cursos, productos] = await Promise.all([
                 pool.query(`SELECT slug, tipo, COALESCE(updated_at, published_at) AS mod FROM aim_education_posts WHERE status = 'published' ORDER BY published_at DESC`),
                 pool.query(`SELECT id, updated_at AS mod FROM aim_aula_cursos WHERE publicado`).catch(() => ({ rows: [] })),

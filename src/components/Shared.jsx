@@ -96,6 +96,7 @@ function AimHeader({ route } = {}) {
     if (path === '/tienda' || path.startsWith('/tienda/')) return 'tienda';
     if (path === '/contacto') return 'contact';
     if (path === '/conocenos') return 'about';
+    if (path === '/preguntas') return 'faq';
     if (path === '/brickslab' || path === '/biblioteca') return 'brickslab';
     return '';
   })();
@@ -116,8 +117,9 @@ function AimHeader({ route } = {}) {
       { id: "news", label: "Noticias", href: "/noticias", detalle: "Lo que pasa en el club", icono: <I.Newspaper />, color: "#E8559F" },
       { id: "blog", label: "Blog", href: "/blog", detalle: "Ideas y consejos del equipo", icono: <I.Bulb />, color: "#F5A400" },
     ] },
-    { id: "club", label: "El club", activos: ["about", "brickslab", "contact"], hijos: [
+    { id: "club", label: "El club", activos: ["about", "faq", "brickslab", "contact"], hijos: [
       { id: "about", label: "Conócenos", href: "/conocenos", detalle: "Quiénes somos", icono: <I.Heart />, color: "#E8559F" },
+      { id: "faq", label: "Preguntas frecuentes", href: "/preguntas", detalle: "Edades, probar, precios…", icono: <I.Bulb />, color: "#5233A8" },
       // Los sets de LEGO y la biblioteca del club (#291).
       { id: "brickslab", label: "Brickslab y Biblioteca", href: "/brickslab", detalle: "LEGO y libros para llevar a casa", icono: <I.Robot />, color: "#21B668" },
       { id: "contact", label: "Contacto", href: "/contacto", detalle: "Escríbenos o ven a vernos", icono: <I.Mail />, color: "#00A6DA" },
@@ -248,6 +250,7 @@ function AimFooter() {
               <li><a onClick={(e) => { e.preventDefault(); go("/noticias"); }} href="/noticias">Noticias</a></li>
               <li><a onClick={(e) => { e.preventDefault(); go("/blog"); }} href="/blog">Blog</a></li>
               <li><a onClick={(e) => { e.preventDefault(); go("/conocenos"); }} href="/conocenos">Conócenos</a></li>
+              <li><a onClick={(e) => { e.preventDefault(); go("/preguntas"); }} href="/preguntas">Preguntas frecuentes</a></li>
             </ul>
           </div>
           <div>

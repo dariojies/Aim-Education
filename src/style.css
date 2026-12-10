@@ -4629,3 +4629,8 @@ html.es-app [role="dialog"] { padding-top: calc(var(--app-arriba) + 12px) !impor
 /* Modo discreto (AE-684): las cifras de dinero, borrosas mientras está activo. */
 .modo-discreto .cifra-discreta { filter: blur(7px); user-select: none; transition: filter .15s; }
 @media print { .modo-discreto .cifra-discreta { filter: none; } }
+
+/* Preguntas frecuentes (/preguntas) */
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item[open] .faq-mas { transform: rotate(45deg); }
+.faq-mas { transition: transform .2s; }

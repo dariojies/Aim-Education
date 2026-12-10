@@ -6822,24 +6822,26 @@ app.get('/api/landing', async (req, res) => {
                     WHERE a.club_id = $1) x
                  WHERE d IS NOT NULL AND d <> ''`, [AIM_CLUB_ID]),
             pool.query(`SELECT name, activity_type FROM tul_activities WHERE club_id = $1`, [AIM_CLUB_ID]),
-            // El Pase Explorador (#304): 3 sesiones para probar. Su precio, del catálogo.
-            pool.query(`SELECT precio, iva_pct FROM aim_precios WHERE concepto = '00015' AND activo = true`),
+            // El Pase Explorador (#304): 3 sesiones para probar, y la matrícula (sale
+            // en las preguntas frecuentes). Sus precios, del catálogo.
+            pool.query(`SELECT concepto, precio, iva_pct FROM aim_precios WHERE concepto IN ('00015', '00000') AND activo = true`),
         ]);
         const anos = new Date().getFullYear() - cfg.anoFundacion;
         const decenaArriba = (n) => String(n > 0 ? Math.ceil(n / 10) * 10 : 0);
         const actividades = new Set(acts.rows.map(r => idActividadConocida(r.name, r.activity_type) || slugWeb(r.name)));
         for (const id of ACTIVIDADES_SIN_HORARIO) actividades.add(id);
-        const p = pase.rows[0];
-        const precioPase = p ? Math.round(Number(p.precio) * (1 + Number(p.iva_pct) / 100) * 100) / 100 : null;
+        const conIva = (c) => { const x = pase.rows.find(r => r.concepto === c); return x ? Math.round(Number(x.precio) * (1 + Number(x.iva_pct) / 100) * 100) / 100 : null; };
+        const euros = (n) => `${n.toLocaleString('es-ES', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}\u00a0€`;
+        const precioPase = conIva('00015');
+        const precioMatricula = conIva('00000');
 
         res.set('Cache-Control', 'no-store');
         res.json({
             cta: { texto: cfg.ctaTexto, url: cfg.ctaUrl },
             anoFundacion: cfg.anoFundacion,
             historia: cfg.historia || '',
-            paseExplorador: precioPase != null
-                ? `${precioPase.toLocaleString('es-ES', { minimumFractionDigits: precioPase % 1 ? 2 : 0, maximumFractionDigits: 2 })} €`
-                : null,
+            paseExplorador: precioPase != null ? euros(precioPase) : null,
+            matricula: precioMatricula ? euros(precioMatricula) : null,
             mosaico: cfg.mosaico,
             columnas: cfg.columnas, filas: cfg.filas,
             testimonios: cfg.testimonios,
