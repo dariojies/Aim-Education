@@ -834,7 +834,7 @@ export const CORREOS_SISTEMA = {
         grupo: 'personal', nombre: 'Resumen mensual de horas', cuando: 'Cada mes, con el PDF de sus horas (obligatorio por ley).',
         asunto: 'Tu resumen de horas de {mes}',
         variables: { nombre: { que: 'Su nombre', ejemplo: 'Marta' }, mes: { que: 'El mes', ejemplo: 'septiembre de 2026' }, version: { que: 'Aviso de versión nueva, si la hay', ejemplo: ' (versión 2, sustituye a la anterior)' }, enlace: { que: 'Enlace para confirmar', ejemplo: 'https://www.aimeducation.es/admin/fichaje' } },
-        automaticos: { tabla_horas: { nombre: 'Tabla de horas del mes', ejemplo: ejTabla([['Horas ordinarias', '<b>62,50 h</b>'], ['Horas complementarias', '<b>4,00 h</b>'], ['Total trabajado', '<b>66,50 h</b>']]) } },
+        automaticos: { tabla_horas: { nombre: 'Tabla de horas del mes', ejemplo: ejTabla([['Horas ordinarias', '<b>62 h 30 min</b>'], ['Horas complementarias', '<b>4 h</b>'], ['Total trabajado', '<b>66 h 30 min</b>']]) } },
         obligatorio: ['tabla_horas', 'enlace'],
         diseno: () => d([
             T('Hola {nombre},'),

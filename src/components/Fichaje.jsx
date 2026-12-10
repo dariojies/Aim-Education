@@ -39,7 +39,14 @@ const textoTramos = (tramos) => (tramos || []).map(t => `${t.entrada}–${t.sali
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const nombreMes = (mes) => { const [y, m] = String(mes).split('-').map(Number); return `${MESES[m - 1]} de ${y}`; };
 const moverMes = (mes, delta) => { const [y, m] = mes.split('-').map(Number); const d = new Date(y, m - 1 + delta, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
-const horas = (n) => n == null ? '—' : `${Number(n).toFixed(2).replace('.', ',')} h`;
+// Horas en horas y minutos («13 h 29 min»), no en decimales («13,49 h»), que no
+// se entendían. Se redondea al minuto.
+const horas = (n) => {
+  if (n == null) return '—';
+  const total = Math.round(Math.abs(Number(n)) * 60), h = Math.floor(total / 60), m = total % 60;
+  const t = h && m ? `${h} h ${String(m).padStart(2, '0')} min` : h ? `${h} h` : m ? `${m} min` : '0 h';
+  return Number(n) < 0 && total ? `−${t}` : t;
+};
 const textoJornada = (jornada, horasSemana) => jornada
   ? `${jornada === 'parcial' ? 'Tiempo parcial' : 'Jornada completa'}${horasSemana != null ? ` · ${String(horasSemana).replace('.', ',')} h/sem` : ''}`
   : null;

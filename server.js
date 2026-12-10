@@ -22063,7 +22063,8 @@ async function enviarResumenMensual(resumenId, { actorId = null, ip = null } = {
     if (!x?.email) return false;
     const mes = String(x.mes).slice(0, 7);
     const pdf = await pdfEnMemoria(salida => generarResumenMensualPdf(datosPdfResumen(x), salida));
-    const h = (n) => `${Number(n).toFixed(2).replace('.', ',')} h`;
+    // En horas y minutos, como la pantalla y el PDF («13 h 29 min»).
+    const h = (n) => { const t = Math.round(Number(n) * 60), hh = Math.floor(t / 60), mm = t % 60; return hh && mm ? `${hh} h ${String(mm).padStart(2, '0')} min` : hh ? `${hh} h` : mm ? `${mm} min` : '0 h'; };
     const filas = [
         ['Horas ordinarias', h(x.horas_ordinarias)],
         [`Horas ${x.jornada === 'parcial' ? 'complementarias' : 'por encima de la jornada'}`, h(x.horas_complementarias)],

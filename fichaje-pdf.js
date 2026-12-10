@@ -24,7 +24,14 @@ const hora = (ts) => new Date(ts).toLocaleTimeString('es-ES', { timeZone: TZ, ho
 const fechaHora = (ts) => ts ? new Date(ts).toLocaleString('es-ES', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const diaLargo = (iso) => new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 const diaCorto = (iso) => new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
-const horas = (n) => n == null ? '—' : `${Number(n).toFixed(2).replace('.', ',')} h`;
+// Horas en horas y minutos («13 h 29 min»), no en decimales («13,49 h»), que no
+// se entendían. Se redondea al minuto.
+const horas = (n) => {
+  if (n == null) return '—';
+  const total = Math.round(Math.abs(Number(n)) * 60), h = Math.floor(total / 60), m = total % 60;
+  const t = h && m ? `${h} h ${String(m).padStart(2, '0')} min` : h ? `${h} h` : m ? `${m} min` : '0 h';
+  return Number(n) < 0 && total ? `−${t}` : t;
+};
 const hm = (seg) => {
     seg = Math.max(0, Math.round(seg || 0));
     const h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60);
