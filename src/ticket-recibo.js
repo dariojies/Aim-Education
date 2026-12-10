@@ -162,17 +162,20 @@ export function htmlTicketRecibo(t) {
 
 // Un ticket largo, en varias hojas. El controlador de la XP-58IIH tiene un largo
 // máximo de página: lo que pasa de ahí no sale (el recibo AIMSP26-00166, de
-// 297 mm, se cortaba en febrero). Así que si no cabe en una hoja de como mucho
-// LARGO_MAX_HOJA_MM, se parte en varias, siempre entre una línea y la siguiente
-// (nunca a mitad de una), cada una del largo justo de lo suyo: en el rollo salen
-// seguidas. Mete cada trozo en un <section class="hoja"> y devuelve sus largos en mm.
+// 297 mm, se cortaba en el segundo febrero, a unos 210 mm). Así que si no cabe en
+// una hoja de como mucho LARGO_MAX_HOJA_MM, se parte en varias, siempre entre
+// una línea y la siguiente (nunca a mitad de una). Mete cada trozo en un
+// <section class="hoja"> y devuelve sus largos en mm.
 //
-// Las hojas van pegadas (dic. 2026): salía un hueco a mitad del recibo, porque
-// cada hoja llevaba su margen de arriba y de abajo (2 + 4 mm) y su largo se
-// redondeaba hacia arriba hasta 2 mm más. Ahora solo la primera lleva el margen
-// de arriba y solo la última el de abajo, y cada hoja mide lo justo (en décimas
-// de mm): donde se parte no queda papel en blanco.
-export const LARGO_MAX_HOJA_MM = 150;
+// Partir deja hueco en el rollo (dic. 2026): la impresora no saca cada hoja del
+// largo que pide la página, y entre una y otra queda papel en blanco. Con el tope
+// en 150 mm ya se partían los de dos conceptos (unos 144 mm), de ahí el hueco
+// «a partir de dos». Ahora el tope es de 200 mm (por debajo de esos 210 que sí
+// salían enteros): hasta unos seis conceptos sale todo en una hoja, como antes
+// de noviembre. Y si aun así hay que partir, cada hoja se llena todo lo que cabe
+// (no a partes iguales): todas miden casi lo mismo, la última la que quede, y en
+// el peor caso el blanco es de menos de una línea.
+export const LARGO_MAX_HOJA_MM = 200;
 const PX_POR_MM = 96 / 25.4;
 const ARRIBA_MM = 2, ABAJO_MM = 4;
 const RELLENO_HOJA_MM = ARRIBA_MM + ABAJO_MM;
@@ -184,10 +187,7 @@ export function partirEnHojas(doc) {
     const cs = win.getComputedStyle(el);
     return { arriba: el.offsetTop - parseFloat(cs.marginTop || 0), abajo: el.offsetTop + el.offsetHeight + parseFloat(cs.marginBottom || 0) };
   };
-  const tope = (LARGO_MAX_HOJA_MM - RELLENO_HOJA_MM - 2) * PX_POR_MM;
-  // Repartido a partes parecidas (no dos llenas y un «¡Gracias!» suelto).
-  const totalPx = piezas.length ? caja(piezas[piezas.length - 1]).abajo - caja(piezas[0]).arriba : 0;
-  const maxPx = Math.min(tope, totalPx / Math.max(1, Math.ceil(totalPx / tope)) + 12 * PX_POR_MM);
+  const maxPx = (LARGO_MAX_HOJA_MM - RELLENO_HOJA_MM - 2) * PX_POR_MM;
   const grupos = [];
   let g = null;
   for (const el of piezas) {
