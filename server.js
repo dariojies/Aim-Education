@@ -4429,47 +4429,52 @@ app.get('/api/classes', async (req, res) => {
 // vez con todas sus sesiones. Antes la web montaba las páginas desde el horario,
 // un hueco por día y sesión, y el mismo grupo salía repetido tantas veces como
 // días tenía. Aquí no va cuántos alumnos hay: a la web solo le importa si queda sitio.
-app.get('/api/publico/clases', async (req, res) => {
-    try {
-        const pocas = await plazasPocas(pool);
-        const r = await pool.query(`
-            SELECT a.activity_id, a.name AS actividad, a.activity_type, a.icon,
-                   g.group_id, g.name, g.sessions, g.max_students, g.min_age, g.max_age,
-                   (SELECT COUNT(*)::int FROM tul_group_students gs WHERE gs.group_id = g.group_id) AS alumnos
-            FROM tul_activities a
-            LEFT JOIN tul_groups g ON g.activity_id = a.activity_id
-            WHERE a.club_id = $1
-            ORDER BY a.name, g.name`, [AIM_CLUB_ID]);
-        const porActividad = new Map();
-        for (const f of r.rows) {
-            if (!porActividad.has(f.activity_id)) {
-                porActividad.set(f.activity_id, {
-                    id: f.activity_id, nombre: f.actividad, icon: f.icon,
-                    act: idActividadConocida(f.actividad, f.activity_type) || slugWeb(f.actividad),
-                    grupos: [],
-                });
-            }
-            if (!f.group_id) continue;
-            const sesiones = (Array.isArray(f.sessions) ? f.sessions : [])
-                .map(x => ({
-                    dias: (Array.isArray(x.days) ? x.days : []).map(Number).filter(d => d >= 0 && d <= 6).sort((a, b) => a - b),
-                    inicio: x.startTime || null,
-                    fin: x.endTime || null,
-                    monitores: nombresDocentes(x),
-                }))
-                .filter(x => x.dias.length && x.inicio);
-            // Con más de «pocas» libres (5, si no se cambia en Publicaciones
-            // automáticas, #527) no se dice cuántas («Hay plazas disponibles»);
-            // con esas o menos, sí: el número solo va entonces.
-            const libres = f.max_students != null ? f.max_students - f.alumnos : null;
-            porActividad.get(f.activity_id).grupos.push({
-                id: f.group_id, nombre: f.name, minAge: f.min_age, maxAge: f.max_age, sesiones,
-                plazas: libres == null ? 'libres' : libres <= 0 ? 'completo' : libres <= pocas ? 'pocas' : 'libres',
-                ...(libres != null && libres > 0 && libres <= pocas ? { libres } : {}),
+// También la usa seo.js: los horarios van en el HTML de cada actividad para Google.
+async function clasesPublicas() {
+    const pocas = await plazasPocas(pool);
+    const r = await pool.query(`
+        SELECT a.activity_id, a.name AS actividad, a.activity_type, a.icon,
+               g.group_id, g.name, g.sessions, g.max_students, g.min_age, g.max_age,
+               (SELECT COUNT(*)::int FROM tul_group_students gs WHERE gs.group_id = g.group_id) AS alumnos
+        FROM tul_activities a
+        LEFT JOIN tul_groups g ON g.activity_id = a.activity_id
+        WHERE a.club_id = $1
+        ORDER BY a.name, g.name`, [AIM_CLUB_ID]);
+    const porActividad = new Map();
+    for (const f of r.rows) {
+        if (!porActividad.has(f.activity_id)) {
+            porActividad.set(f.activity_id, {
+                id: f.activity_id, nombre: f.actividad, icon: f.icon,
+                act: idActividadConocida(f.actividad, f.activity_type) || slugWeb(f.actividad),
+                grupos: [],
             });
         }
+        if (!f.group_id) continue;
+        const sesiones = (Array.isArray(f.sessions) ? f.sessions : [])
+            .map(x => ({
+                dias: (Array.isArray(x.days) ? x.days : []).map(Number).filter(d => d >= 0 && d <= 6).sort((a, b) => a - b),
+                inicio: x.startTime || null,
+                fin: x.endTime || null,
+                monitores: nombresDocentes(x),
+            }))
+            .filter(x => x.dias.length && x.inicio);
+        // Con más de «pocas» libres (5, si no se cambia en Publicaciones
+        // automáticas, #527) no se dice cuántas («Hay plazas disponibles»);
+        // con esas o menos, sí: el número solo va entonces.
+        const libres = f.max_students != null ? f.max_students - f.alumnos : null;
+        porActividad.get(f.activity_id).grupos.push({
+            id: f.group_id, nombre: f.name, minAge: f.min_age, maxAge: f.max_age, sesiones,
+            plazas: libres == null ? 'libres' : libres <= 0 ? 'completo' : libres <= pocas ? 'pocas' : 'libres',
+            ...(libres != null && libres > 0 && libres <= pocas ? { libres } : {}),
+        });
+    }
+    return [...porActividad.values()];
+}
+app.get('/api/publico/clases', async (req, res) => {
+    try {
+        const actividades = await clasesPublicas();
         res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
-        res.json({ actividades: [...porActividad.values()] });
+        res.json({ actividades });
     } catch (err) {
         console.error('[publico/clases]', err.message);
         res.status(500).json({ error: 'No se pudieron cargar las clases.' });
@@ -16805,7 +16810,7 @@ app.get('/feed/:category.xml', async (req, res) => {
 // Cada página pública con su título, descripción, imagen, datos estructurados y
 // su contenido en HTML para Google y las redes; los sitemaps y el robots.txt
 // (#438, #425).
-app.use(crearSeo({ pool, urlBase: () => URL_PUBLICA_WEB,
+app.use(crearSeo({ pool, urlBase: () => URL_PUBLICA_WEB, clasesPublicas,
     archivoIndex: () => path.join(__dirname, process.env.NODE_ENV === 'production' ? 'dist/index.html' : 'index.html') }).router);
 // IndexNow (#425): al publicar, aviso a los buscadores que lo usan (Bing…).
 const indexNow = crearIndexNow({ pool, urlBase: () => URL_PUBLICA_WEB });

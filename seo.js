@@ -37,7 +37,10 @@ const SECCIONES = [['/', 'Inicio'], ['/actividades', 'Actividades'], ['/campamen
     ['/noticias', 'Noticias'], ['/blog', 'Blog'], ['/aula', 'Aula virtual'], ['/tienda', 'Tienda'], ['/brickslab', 'Brickslab y Biblioteca'],
     ['/conocenos', 'Conócenos'], ['/contacto', 'Contacto']];
 // Las páginas fijas: título y descripción para Google. El título, de 50 a 60
-// letras, y la descripción, de 120 a 160: más largos, Google los corta.
+// letras, y la descripción, de 120 a 160: más largos, Google los corta. Los
+// títulos dicen qué se busca y dónde (auditoría SEO de dic. 2026: «Blog»,
+// «Tienda» o «Contacto» a secas no le dicen nada a Google); el h1 de la página
+// sigue siendo el corto.
 const FIJAS = {
     '/': { tituloCompleto: 'Aim Education Algeciras: Taekwondo, Ballet, Inglés, Robótica',
         descripcion: 'Academia en Algeciras con Taekwon-Do ITF, ballet RAD, inglés Cambridge, robótica y STEM, baile y pilates. Formación integral con valores para niños y adultos.' },
@@ -45,18 +48,18 @@ const FIJAS = {
         descripcion: 'Todas las actividades de Aim Education en Algeciras: artes marciales, danza, idiomas, robótica, arte y deporte, con grupos por edades y horarios.' },
     '/campamento': { titulo: 'Campamento de verano en Algeciras',
         descripcion: 'Campamento de verano de Aim Education en Algeciras para niños de 4 a 14 años: deporte, inglés y talleres creativos cada semana, por la mañana.' },
-    '/calendario': { titulo: 'Calendario', descripcion: 'Los eventos, exámenes, competiciones y fechas importantes de Aim Education en Algeciras.' },
-    '/conocenos': { titulo: 'Conócenos', descripcion: 'Quiénes somos: el equipo y la forma de trabajar de Aim Education, academia de deporte, idiomas y educación en Algeciras.' },
-    '/contacto': { titulo: 'Contacto', descripcion: `Escríbenos o llámanos: ${NEGOCIO.telefono}. Estamos en ${NEGOCIO.calle}, ${NEGOCIO.cp} ${NEGOCIO.ciudad} (${NEGOCIO.provincia}).` },
-    '/brickslab': { titulo: 'Brickslab y Biblioteca', descripcion: 'Sets de LEGO y libros para reservar y llevarse a casa en Aim Education, Algeciras.' },
-    '/biblioteca': { titulo: 'Brickslab y Biblioteca', descripcion: 'Sets de LEGO y libros para reservar y llevarse a casa en Aim Education, Algeciras.', canonica: '/brickslab' },
-    '/noticias': { titulo: 'Noticias', descripcion: 'Noticias, eventos, convocatorias y novedades de Aim Education en Algeciras.' },
-    '/blog': { titulo: 'Blog', descripcion: 'Ideas y consejos del equipo de Aim Education: entrenamiento, lectura, idiomas y mucho más.' },
-    '/aula': { titulo: 'Aula virtual', descripcion: 'Cursos online de Aim Education, gratis y de pago, con vídeos, materiales y tareas que corrige el profesor.' },
-    '/tienda': { titulo: 'Tienda', descripcion: 'El material del club: doboks, protecciones, guantes y más. Recógelo en Aim Education (Algeciras) o recíbelo en casa.' },
+    '/calendario': { titulo: 'Calendario de eventos en Algeciras', h1: 'Calendario', descripcion: 'Los eventos, exámenes de cinturón, competiciones, talleres y fechas importantes de Aim Education en Algeciras, con su hora, lugar y precio.' },
+    '/conocenos': { titulo: 'Quiénes somos: academia en Algeciras', h1: 'Conócenos', descripcion: 'Quiénes somos: el equipo y la forma de trabajar de Aim Education, academia de deporte, idiomas y educación en Algeciras.' },
+    '/contacto': { titulo: 'Contacto y cómo llegar en Algeciras', h1: 'Contacto', descripcion: `Escríbenos o llámanos: ${NEGOCIO.telefono}. Estamos en ${NEGOCIO.calle}, ${NEGOCIO.cp} ${NEGOCIO.ciudad} (${NEGOCIO.provincia}).` },
+    '/brickslab': { titulo: 'Brickslab: LEGO y libros para llevar a casa', h1: 'Brickslab y Biblioteca', descripcion: 'Sets de LEGO y libros para reservar y llevarse a casa en Aim Education, Algeciras: se eligen en la web, se recogen en el local y se disfrutan en familia.' },
+    '/biblioteca': { titulo: 'Brickslab: LEGO y libros para llevar a casa', h1: 'Brickslab y Biblioteca', descripcion: 'Sets de LEGO y libros para reservar y llevarse a casa en Aim Education, Algeciras: se eligen en la web, se recogen en el local y se disfrutan en familia.', canonica: '/brickslab' },
+    '/noticias': { titulo: 'Noticias de la academia en Algeciras', descripcion: 'Noticias, eventos, convocatorias y novedades de Aim Education en Algeciras.' },
+    '/blog': { titulo: 'Blog de Taekwon-Do, idiomas y educación', descripcion: 'Ideas y consejos del equipo de Aim Education: entrenamiento, lectura, idiomas y mucho más.' },
+    '/aula': { titulo: 'Aula virtual: cursos online y teoría ITF', descripcion: 'Cursos online de Aim Education, gratis y de pago, con vídeos, materiales y tareas que corrige el profesor.' },
+    '/tienda': { titulo: 'Tienda: doboks, protecciones y ballet', descripcion: 'El material del club: doboks, protecciones, guantes y más. Recógelo en Aim Education (Algeciras) o recíbelo en casa.' },
 };
 
-export function crearSeo({ pool, urlBase, archivoIndex }) {
+export function crearSeo({ pool, urlBase, archivoIndex, clasesPublicas }) {
     const router = express.Router();
     const base = () => urlBase().replace(/\/+$/, '');
     const absoluta = (u) => (!u ? null : /^https?:\/\//i.test(u) ? u : `${base()}${u.startsWith('/') ? '' : '/'}${u}`);
@@ -73,6 +76,7 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
         telephone: NEGOCIO.telefono, email: NEGOCIO.email,
         address: { '@type': 'PostalAddress', streetAddress: NEGOCIO.calle, postalCode: NEGOCIO.cp, addressLocality: NEGOCIO.ciudad, addressRegion: NEGOCIO.provincia, addressCountry: 'ES' },
         areaServed: { '@type': 'City', name: NEGOCIO.ciudad }, sameAs: NEGOCIO.redes,
+        hasMap: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${NEGOCIO.nombre}, ${NEGOCIO.calle}, ${NEGOCIO.cp} ${NEGOCIO.ciudad}`)}`,
     });
     const migas = (lista) => ({
         '@context': 'https://schema.org', '@type': 'BreadcrumbList',
@@ -88,7 +92,10 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
 
     // El index.html con lo de esta página.
     function enviar(res, m) {
-        const titulo = m.tituloCompleto || (m.titulo ? `${m.titulo} | ${NEGOCIO.nombre}` : null);
+        // « | Aim Education» detrás solo si cabe: Google corta hacia las 60 letras
+        // y se perdía el final del título (las noticias largas, los cursos).
+        const conMarca = m.titulo && `${m.titulo} | ${NEGOCIO.nombre}`;
+        const titulo = m.tituloCompleto || (!m.titulo ? null : m.titulo.includes(NEGOCIO.nombre) || conMarca.length > 60 ? m.titulo : conMarca);
         let html = leerIndex();
         if (titulo) html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(titulo)}</title>`);
         if (m.descripcion) html = html.replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${esc(m.descripcion)}">`);
@@ -119,6 +126,90 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
         catch (e) { console.error('[seo]', req.path, e.message); try { enviar(res, { ruta: req.path }); } catch { res.sendFile(archivoIndex()); } }
     };
     const noExiste = (que) => ({ estado: 404, noindex: true, titulo: 'No encontrado', contenido: previo({ h1: `${que} no existe o ya no está publicado`, enlaces: [] }) });
+
+
+    // ── Lo que se añade con datos de la base (auditoría SEO de dic. 2026): las
+    // páginas decían poco más que el menú, y Google las tomaba por flojas ──
+    const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+    const diasTexto = (ds) => { const n = ds.map(d => DIAS[d]).filter(Boolean); return n.length <= 1 ? (n[0] || '') : `${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}`; };
+    const horarioGrupo = (g) => {
+        const porHora = new Map();
+        for (const x of g.sesiones || []) {
+            const k = `${x.inicio}–${x.fin || ''}`;
+            if (!porHora.has(k)) porHora.set(k, { inicio: x.inicio, fin: x.fin, dias: new Set() });
+            x.dias.forEach(d => porHora.get(k).dias.add(d));
+        }
+        return [...porHora.values()].map(h => ({ ...h, dias: [...h.dias].sort((a, b) => a - b) }))
+            .sort((a, b) => (a.dias[0] - b.dias[0]) || String(a.inicio).localeCompare(String(b.inicio)))
+            .map(h => `${diasTexto(h.dias)}, de ${h.inicio}${h.fin ? ` a ${h.fin}` : ''}`);
+    };
+    const edadGrupo = (g) => {
+        const min = g.minAge, max = g.maxAge != null && g.maxAge < 60 ? g.maxAge : null;
+        if (min == null && max == null) return null;
+        if (min != null && max != null) return min === max ? `${min} años` : `de ${min} a ${max} años`;
+        return min != null ? (min >= 18 ? 'adultos' : `desde ${min} años`) : `hasta ${max} años`;
+    };
+    // Los grupos de la web, como /api/publico/clases (un minuto en memoria: Google
+    // pide muchas páginas seguidas).
+    let clasesCache = null, clasesEn = 0;
+    const gruposDe = async (a) => {
+        if (!clasesPublicas) return [];
+        if (!clasesCache || Date.now() - clasesEn > 60_000) { clasesCache = await clasesPublicas().catch(() => []); clasesEn = Date.now(); }
+        const todos = clasesCache.flatMap(x => x.grupos.map(g => ({ ...g, act: x.act })));
+        const gs = a.programa ? (a.grupoPatron ? todos.filter(g => a.grupoPatron.test(g.nombre)) : []) : todos.filter(g => g.act === a.id);
+        return gs.sort((x, y) => ((x.minAge ?? 99) - (y.minAge ?? 99)) || String(x.nombre).localeCompare(String(y.nombre), 'es', { numeric: true }));
+    };
+    const cursoActual = () => { const h = new Date(); const y = h.getMonth() >= 7 ? h.getFullYear() : h.getFullYear() - 1; return `${y}-${String(y + 1).slice(2)}`; };
+    const horariosHtml = (a, gs) => {
+        if (!gs.length) return a.sinHorario ? `<h2>Horarios</h2><p>${esc(a.sinHorario)}</p>` : '';
+        return `<h2>Grupos y horarios en Algeciras (curso ${cursoActual()})</h2><ul>${gs.map(g => {
+            const partes = [edadGrupo(g), ...horarioGrupo(g), g.plazas === 'completo' ? 'completo, con lista de espera' : g.plazas === 'pocas' ? 'últimas plazas' : null].filter(Boolean);
+            return `<li><strong>${esc(g.nombre)}</strong>${partes.length ? `: ${esc(partes.join('; '))}` : ''}</li>`;
+        }).join('')}</ul><p>Para apuntarse o probar una clase con el Pase Explorador, llámanos al ${esc(NEGOCIO.telefono)} o escríbenos a ${esc(NEGOCIO.email)}.</p>`;
+    };
+
+    // Los próximos eventos del calendario, en su ficha de Google (Event).
+    const proximosEventos = async () => (await pool.query(
+        `SELECT title, description, to_char(event_date, 'YYYY-MM-DD') AS dia, to_char(end_date, 'YYYY-MM-DD') AS hasta, time, end_time, venue, precio, poster_url
+         FROM aim_eventos WHERE (publicar_at IS NULL OR publicar_at <= NOW())
+           AND COALESCE(end_date, event_date) >= (now() AT TIME ZONE 'Europe/Madrid')::date
+         ORDER BY event_date, time NULLS FIRST LIMIT 30`).catch(() => ({ rows: [] }))).rows;
+    // La hora de Madrid con su desfase de ese día (+01:00 en invierno, +02:00 en verano).
+    const horaMadrid = (dia, hora) => {
+        if (!hora || !/^\d{1,2}:\d{2}/.test(hora)) return dia;
+        const hhmm = hora.slice(0, 5).padStart(5, '0');
+        const comoUtc = new Date(`${dia}T${hhmm}:00Z`);
+        const enMadrid = new Date(comoUtc.toLocaleString('en-US', { timeZone: 'Europe/Madrid' }));
+        const enUtc = new Date(comoUtc.toLocaleString('en-US', { timeZone: 'UTC' }));
+        const min = Math.round((enMadrid - enUtc) / 60000);
+        return `${dia}T${hhmm}:00${min >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(min) / 60)).padStart(2, '0')}:${String(Math.abs(min) % 60).padStart(2, '0')}`;
+    };
+    const lugar = (venue) => venue
+        ? { '@type': 'Place', name: venue, address: venue }
+        : { '@type': 'Place', name: NEGOCIO.nombre, address: { '@type': 'PostalAddress', streetAddress: NEGOCIO.calle, postalCode: NEGOCIO.cp, addressLocality: NEGOCIO.ciudad, addressRegion: NEGOCIO.provincia, addressCountry: 'ES' } };
+    const eventosLd = async () => (await proximosEventos()).map(e => ({
+        '@context': 'https://schema.org', '@type': 'Event', name: e.title,
+        startDate: horaMadrid(e.dia, e.time), ...(e.hasta || e.end_time ? { endDate: horaMadrid(e.hasta || e.dia, e.end_time) } : {}),
+        eventStatus: 'https://schema.org/EventScheduled', eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+        location: lugar(e.venue), image: [absoluta(e.poster_url || NEGOCIO.logo)],
+        description: corto(e.description || `${e.title}, en ${NEGOCIO.nombre} (${NEGOCIO.ciudad}).`, 300),
+        organizer: { '@type': 'Organization', name: NEGOCIO.nombre, url: `${base()}/` },
+        ...(e.precio != null ? { offers: { '@type': 'Offer', price: Number(e.precio).toFixed(2), priceCurrency: 'EUR', url: `${base()}/calendario`, availability: 'https://schema.org/InStock' } } : {}),
+    }));
+    // Lo de más de cada página fija: los eventos en el calendario y las semanas
+    // del campamento que aún no han pasado.
+    const extraFija = async (ruta) => {
+        if (ruta === '/calendario') {
+            const evs = await proximosEventos();
+            if (!evs.length) return '';
+            return `<h2>Próximos eventos</h2><ul>${evs.map(e => `<li><strong>${esc(e.title)}</strong>: ${esc(fechaLarga(`${e.dia}T12:00:00Z`))}${e.hasta && e.hasta !== e.dia ? ` al ${esc(fechaLarga(`${e.hasta}T12:00:00Z`))}` : ''}${e.time ? `, a las ${esc(e.time.slice(0, 5))}` : ''}${e.venue ? `. ${esc(e.venue)}` : ''}${e.precio != null ? `. ${esc(Number(e.precio).toFixed(2).replace('.', ','))} €` : ''}${e.description ? `. ${esc(corto(e.description, 200))}` : ''}</li>`).join('')}</ul>`;
+        }
+        if (ruta === '/campamento') {
+            const ws = (await pool.query(`SELECT label, to_char(start_date, 'YYYY-MM-DD') AS ini, to_char(end_date, 'YYYY-MM-DD') AS fin FROM aim_camp_weeks WHERE end_date >= CURRENT_DATE ORDER BY start_date`).catch(() => ({ rows: [] }))).rows;
+            return ws.length ? `<h2>Semanas del campamento</h2><ul>${ws.map(w => `<li>${esc(w.label || 'Semana')}: del ${esc(fechaLarga(`${w.ini}T12:00:00Z`))} al ${esc(fechaLarga(`${w.fin}T12:00:00Z`))}</li>`).join('')}</ul>` : '';
+        }
+        return '';
+    };
 
     // ── Datos ──
     const ultimas = async (tipo, n = 30) => (await pool.query(
@@ -184,6 +275,7 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
     })));
     router.get('/actividades/:id', pagina(async (req) => {
         const a = ACTIVITIES.find(x => x.id === req.params.id);
+        const gs = a ? await gruposDe(a) : [];
         // Las actividades nuevas del panel no están en el catálogo: la página de siempre.
         if (!a) return { titulo: 'Actividades', descripcion: FIJAS['/actividades'].descripcion, canonica: '/actividades' };
         // Con el nombre con que la busca la gente (Taekwon-Do → «taekwondo»).
@@ -195,7 +287,7 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
                   provider: { '@id': `${base()}/#organizacion`, '@type': 'EducationalOrganization', name: NEGOCIO.nombre }, areaServed: { '@type': 'City', name: NEGOCIO.ciudad } }],
             contenido: previo({
                 h1: `${a.name} en Algeciras`, intro: a.lede,
-                cuerpo: `${a.long ? `<p>${esc(a.long)}</p>` : ''}${a.nota ? `<p>${esc(a.nota)}</p>` : ''}${a.ages ? `<p>${esc(a.ages)}</p>` : ''}${a.aprender?.length ? `<h2>Qué se aprende</h2><ul>${a.aprender.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`,
+                cuerpo: `${a.long ? `<p>${esc(a.long)}</p>` : ''}${a.nota ? `<p>${esc(a.nota)}</p>` : ''}${a.ages ? `<p>${esc(a.ages)}</p>` : ''}${a.aprender?.length ? `<h2>Qué se aprende</h2><ul>${a.aprender.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${horariosHtml(a, gs)}`,
                 tituloEnlaces: 'Otras actividades', enlaces: actividadesWeb().filter(e => e.ruta !== `/actividades/${a.id}`),
             }),
         };
@@ -205,8 +297,8 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
             const f = FIJAS[ruta];
             const camp = ruta === '/campamento' ? ACTIVITIES.find(a => a.id === 'campamento') : null;
             return {
-                ...f, imagen: camp?.fullAsset, jsonld: ruta === '/contacto' || ruta === '/conocenos' ? negocioLd() : migas([['/', 'Inicio'], [ruta, f.titulo]]),
-                contenido: previo({ h1: f.titulo, intro: f.descripcion, cuerpo: camp?.long ? `<p>${esc(camp.long)}</p>` : '', tituloEnlaces: 'Actividades', enlaces: actividadesWeb() }),
+                ...f, imagen: camp?.fullAsset, jsonld: ruta === '/contacto' || ruta === '/conocenos' ? negocioLd() : [migas([['/', 'Inicio'], [ruta, f.h1 || f.titulo]]), ...(ruta === '/calendario' ? await eventosLd() : [])],
+                contenido: previo({ h1: f.h1 || f.titulo, intro: f.descripcion, cuerpo: (camp?.long ? `<p>${esc(camp.long)}</p>` : '') + (await extraFija(ruta)), tituloEnlaces: 'Actividades', enlaces: actividadesWeb() }),
             };
         }));
     }
@@ -270,18 +362,33 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
     // ── Aula y tienda ──
     router.get('/aula', pagina(async () => {
         const cs = (await pool.query(`SELECT id, titulo, resumen FROM aim_aula_cursos WHERE publicado ORDER BY orden, created_at DESC`).catch(() => ({ rows: [] }))).rows;
-        return { ...FIJAS['/aula'], contenido: previo({ h1: 'Aula virtual de Aim Education', intro: FIJAS['/aula'].descripcion, enlaces: cs.map(c => ({ ruta: `/aula/${c.id}`, texto: c.titulo, detalle: c.resumen })) }) };
+        const limpio = (t) => String(t).replace(/\s*\((previsualizaci[oó]n|en desarrollo|borrador)\)\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+        return { ...FIJAS['/aula'], contenido: previo({ h1: 'Aula virtual de Aim Education', intro: FIJAS['/aula'].descripcion,
+            cuerpo: '<p>Cursos para estudiar a tu ritmo desde casa: la teoría y la técnica de cada cinturón de Taekwon-Do ITF y otros temas, con vídeos, materiales y tareas que corrige el profesor. Los alumnos entran con su cuenta de Aim Education.</p>',
+            enlaces: cs.map(c => ({ ruta: `/aula/${c.id}`, texto: limpio(c.titulo), detalle: c.resumen })) }) };
     }));
     router.get('/aula/:id', pagina(async (req) => {
         if (!/^\d+$/.test(req.params.id)) return noExiste('Este curso');
-        const c = (await pool.query(`SELECT id, titulo, resumen, descripcion, (portada IS NOT NULL) AS con_portada, updated_at FROM aim_aula_cursos WHERE id = $1 AND publicado`, [req.params.id])).rows[0];
+        const c = (await pool.query(`SELECT id, titulo, resumen, descripcion, (portada IS NOT NULL) AS con_portada, updated_at, concepto FROM aim_aula_cursos WHERE id = $1 AND publicado`, [req.params.id])).rows[0];
         if (!c) return noExiste('Este curso');
-        const descripcion = corto(c.resumen || c.descripcion);
+        // El temario (temas y lecciones, solo sus títulos): lo único que dicen los
+        // cursos sin descripción. Y el título sin las marcas de trabajo del panel
+        // («(Previsualización)», «(En desarrollo)»), que en Google no pintan nada.
+        const temas = (await pool.query(
+            `SELECT t.titulo, COALESCE(json_agg(l.titulo ORDER BY l.orden, l.id) FILTER (WHERE l.id IS NOT NULL), '[]') AS lecciones
+             FROM aim_aula_temas t LEFT JOIN aim_aula_lecciones l ON l.tema_id = t.id
+             WHERE t.curso_id = $1 GROUP BY t.id ORDER BY t.orden, t.id`, [c.id]).catch(() => ({ rows: [] }))).rows;
+        const nombre = String(c.titulo).replace(/\s*\((previsualizaci[oó]n|en desarrollo|borrador)\)\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+        const nLecciones = temas.reduce((n, t) => n + t.lecciones.length, 0);
+        const resumenTemario = temas.length ? `${temas.length} tema${temas.length === 1 ? '' : 's'}${nLecciones ? ` y ${nLecciones} lecci${nLecciones === 1 ? 'ón' : 'ones'}` : ''}: ${temas.map(t => t.titulo).join(', ')}.` : '';
+        const descripcion = corto(c.resumen && c.resumen.length >= 70 ? c.resumen
+            : `${c.resumen ? `${c.resumen.replace(/\.?$/, '.')} ` : ''}${nombre}, curso online del aula virtual de ${NEGOCIO.nombre} (${NEGOCIO.ciudad}). ${resumenTemario}`);
+        const temario = temas.length ? `<h2>Temario</h2>${temas.map(t => `<h3>${esc(t.titulo)}</h3>${t.lecciones.length ? `<ul>${t.lecciones.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}`).join('')}` : '';
         return {
-            titulo: c.titulo, descripcion, imagen: c.con_portada ? `/api/aula/cursos/${c.id}/portada?v=${new Date(c.updated_at).getTime()}` : null,
-            jsonld: [{ '@context': 'https://schema.org', '@type': 'Course', name: c.titulo, description: descripcion || c.titulo, provider: { '@type': 'Organization', name: NEGOCIO.nombre, sameAs: `${base()}/` }, inLanguage: 'es-ES' },
-                migas([['/', 'Inicio'], ['/aula', 'Aula virtual'], [`/aula/${c.id}`, c.titulo]])],
-            contenido: previo({ h1: c.titulo, intro: c.resumen, cuerpo: c.descripcion ? `<p>${esc(c.descripcion).replace(/\n/g, '<br>')}</p>` : '' }),
+            titulo: nombre, descripcion, imagen: c.con_portada ? `/api/aula/cursos/${c.id}/portada?v=${new Date(c.updated_at).getTime()}` : null,
+            jsonld: [{ '@context': 'https://schema.org', '@type': 'Course', name: nombre, description: descripcion || nombre, provider: { '@type': 'Organization', name: NEGOCIO.nombre, sameAs: `${base()}/` }, inLanguage: 'es-ES' },
+                migas([['/', 'Inicio'], ['/aula', 'Aula virtual'], [`/aula/${c.id}`, nombre]])],
+            contenido: previo({ h1: nombre, intro: c.resumen, cuerpo: `${c.descripcion ? `<p>${esc(c.descripcion).replace(/\n/g, '<br>')}</p>` : ''}${temario}`, tituloEnlaces: 'Más cursos del aula', enlaces: [{ ruta: '/aula', texto: 'Todos los cursos del aula virtual' }] }),
         };
     }));
     router.get('/tienda', pagina(async () => {
@@ -292,19 +399,23 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
         if (req.params.id === 'carrito') return { titulo: 'Tu carrito', noindex: true };
         if (!/^\d+$/.test(req.params.id)) return noExiste('Este producto');
         const p = (await pool.query(
-            `SELECT p.id, p.nombre, p.descripcion, (SELECT f.id FROM aim_tienda_fotos f WHERE f.producto_id = p.id ORDER BY f.orden, f.id LIMIT 1) AS foto
+            `SELECT p.id, p.nombre, p.descripcion, p.categoria, (SELECT f.id FROM aim_tienda_fotos f WHERE f.producto_id = p.id ORDER BY f.orden, f.id LIMIT 1) AS foto
              FROM aim_tienda_productos p WHERE p.id = $1 AND p.publicado`, [req.params.id])).rows[0];
         if (!p) return noExiste('Este producto');
-        const descripcion = corto(p.descripcion || `${p.nombre}, en la tienda de Aim Education.`);
         // El precio (con IVA) y si queda, de sus tallas o colores a la venta. Google
         // pide la oferta en un producto (Search Console: «Debe especificarse "offers"…»):
         // un precio, una oferta; varios, de cuánto a cuánto. Sin nada a la venta, no
         // se dice que es un producto.
         const vs = (await pool.query(
-            `SELECT ROUND(pr.precio * (1 + COALESCE(pr.iva_pct, 0) / 100.0), 2) AS precio, a.stock
+            `SELECT v.etiqueta, ROUND(pr.precio * (1 + COALESCE(pr.iva_pct, 0) / 100.0), 2) AS precio, a.stock
              FROM aim_tienda_variantes v JOIN aim_precios pr ON pr.concepto = v.concepto AND pr.activo AND pr.precio > 0
-             LEFT JOIN aim_almacen a ON a.concepto = v.concepto WHERE v.producto_id = $1`, [p.id]).catch(() => ({ rows: [] }))).rows;
+             LEFT JOIN aim_almacen a ON a.concepto = v.concepto WHERE v.producto_id = $1 ORDER BY v.orden, v.id`, [p.id]).catch(() => ({ rows: [] }))).rows;
         const precios = vs.map(v => Number(v.precio));
+        const euros = (n) => `${n.toFixed(2).replace('.', ',')} €`;
+        const precioTexto = !precios.length ? '' : new Set(precios).size === 1 ? euros(precios[0]) : `desde ${euros(Math.min(...precios))}`;
+        // Sin descripción, una que diga algo: qué es, cuánto cuesta y cómo se recoge.
+        const descripcion = corto(p.descripcion && p.descripcion.length >= 70 ? p.descripcion
+            : `${p.descripcion ? `${p.descripcion.replace(/\.?$/, '.')} ` : ''}${p.nombre}${p.categoria ? ` (${p.categoria.toLowerCase()})` : ''}${precioTexto ? `, ${precioTexto}` : ''}, en la tienda de ${NEGOCIO.nombre}: recógelo en el local de ${NEGOCIO.ciudad} o recíbelo en casa.`);
         const disponibilidad = `https://schema.org/${vs.some(v => v.stock == null || Number(v.stock) > 0) ? 'InStock' : 'OutOfStock'}`;
         const oferta = !precios.length ? null : new Set(precios).size === 1
             ? { '@type': 'Offer', url: absoluta(`/tienda/${p.id}`), price: precios[0].toFixed(2), priceCurrency: 'EUR', availability: disponibilidad, itemCondition: 'https://schema.org/NewCondition', seller: { '@type': 'Organization', name: NEGOCIO.nombre } }
@@ -313,7 +424,9 @@ export function crearSeo({ pool, urlBase, archivoIndex }) {
             titulo: p.nombre, descripcion, imagen: p.foto ? `/api/tienda/fotos/${p.foto}` : null,
             jsonld: [...(oferta ? [{ '@context': 'https://schema.org', '@type': 'Product', name: p.nombre, description: descripcion, ...(p.foto ? { image: [absoluta(`/api/tienda/fotos/${p.foto}`)] } : {}), brand: { '@type': 'Organization', name: NEGOCIO.nombre }, offers: oferta }] : []),
                 migas([['/', 'Inicio'], ['/tienda', 'Tienda'], [`/tienda/${p.id}`, p.nombre]])],
-            contenido: previo({ h1: p.nombre, cuerpo: p.descripcion ? `<p>${esc(p.descripcion).replace(/\n/g, '<br>')}</p>` : '' }),
+            contenido: previo({ h1: p.nombre, intro: descripcion,
+                cuerpo: `${p.descripcion ? `<p>${esc(p.descripcion).replace(/\n/g, '<br>')}</p>` : ''}${vs.length ? `<h2>Tallas y precios</h2><ul>${vs.map(v => `<li>${esc(v.etiqueta)}: ${esc(euros(Number(v.precio)))}${v.stock != null && Number(v.stock) <= 0 ? ' (agotado)' : ''}</li>`).join('')}</ul>` : ''}`,
+                tituloEnlaces: 'Más en la tienda', enlaces: [{ ruta: '/tienda', texto: 'Todo el material de la tienda' }] }),
         };
     }));
 
