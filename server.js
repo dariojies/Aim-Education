@@ -988,6 +988,27 @@ async function initDb() {
             )
         `);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_aim_tareas_dia ON aim_tareas(user_id, fecha)`);
+        // Bloques fijos de la agenda (AE-688): lo que ocupa cada semana a la misma
+        // hora y no es una clase ni una tarea (una guardia, una coordinación, una
+        // reunión fija). Sin alumnos ni «hecho»: solo ocupan su hueco en «Mi día»
+        // y en el calendario del móvil. dias: 0 = lunes … 6 = domingo.
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS aim_agenda_fijos (
+                id SERIAL PRIMARY KEY,
+                user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                titulo VARCHAR(120) NOT NULL,
+                dias SMALLINT[] NOT NULL,
+                inicio TIME NOT NULL,
+                fin TIME NOT NULL,
+                desde DATE,
+                hasta DATE,
+                lugar VARCHAR(120),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CHECK (fin > inicio)
+            )
+        `);
+        await client.query(`CREATE INDEX IF NOT EXISTS ix_agenda_fijos_user ON aim_agenda_fijos (user_id)`);
         // Horario de trabajo de cada uno (ticket #217): entre qué horas se pinta
         // su día y, por tanto, entre qué horas puede ponerse tareas. Por defecto
         // de 8:00 a 00:00 (fin = 24). Es de cada usuario, no del club.
@@ -5473,6 +5494,7 @@ app.get('/api/me/agenda', authenticateSession, requireAdmin, async (req, res) =>
                 desde: e.fecha, hasta: e.fin && e.fin > e.fecha ? e.fin : null,
             })),
             it: it.rows.map(x => ({ id: `it-${x.id}`, hora: x.inicio, horaFin: x.fin, nota: x.nota || null })),
+            fijos: agenda.fijos.map(b => ({ id: `fijo-${b.id}`, fijoId: b.id, titulo: b.titulo, hora: b.inicio, horaFin: b.fin, lugar: b.lugar })),
             tareas: tareas.rows.map(mapTarea),
             vencidas: vencidas.rows.map(mapTarea),
             puestas: puestas.rows.map(mapTarea),
@@ -5529,6 +5551,61 @@ app.put('/api/me/agenda-config', authenticateSession, requireAdmin, async (req, 
              ON CONFLICT (user_id) DO UPDATE SET hora_inicio = excluded.hora_inicio, hora_fin = excluded.hora_fin`,
             [req.userSession.userId, ini, fin]);
         res.json({ horaInicio: ini, horaFin: fin });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ── Bloques fijos de la agenda (AE-688): solo los propios ──
+const HHMM_FIJO = /^([01]\d|2[0-3]):[0-5]\d$/;
+function bloqueFijoDe(b) {
+    const titulo = String(b?.titulo || '').trim().slice(0, 120);
+    const dias = [...new Set((Array.isArray(b?.dias) ? b.dias : []).map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+    const inicio = String(b?.inicio || ''), fin = String(b?.fin || '');
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.desde || '')) ? b.desde : null;
+    const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.hasta || '')) ? b.hasta : null;
+    const lugar = String(b?.lugar || '').trim().slice(0, 120) || null;
+    if (!titulo) return { error: 'Ponle un nombre (por ejemplo, «Guardia»).' };
+    if (!dias.length) return { error: 'Marca al menos un día de la semana.' };
+    if (!HHMM_FIJO.test(inicio) || !HHMM_FIJO.test(fin) || fin <= inicio) return { error: 'La hora de fin tiene que ser después de la de inicio.' };
+    if (desde && hasta && hasta < desde) return { error: 'La fecha de fin es anterior a la de inicio.' };
+    return { titulo, dias, inicio, fin, desde, hasta, lugar };
+}
+const verFijo = (r) => ({ id: r.id, titulo: r.titulo, dias: (r.dias || []).map(Number), inicio: r.inicio, fin: r.fin, desde: r.desde, hasta: r.hasta, lugar: r.lugar });
+const SEL_FIJO = `id, titulo, dias, to_char(inicio, 'HH24:MI') AS inicio, to_char(fin, 'HH24:MI') AS fin, desde::text AS desde, hasta::text AS hasta, lugar`;
+app.get('/api/me/agenda-fijos', authenticateSession, requireAdmin, async (req, res) => {
+    try {
+        const r = await pool.query(`SELECT ${SEL_FIJO} FROM aim_agenda_fijos WHERE user_id = $1 ORDER BY inicio, id`, [req.userSession.userId]);
+        res.set('Cache-Control', 'no-store');
+        res.json({ fijos: r.rows.map(verFijo) });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+app.post('/api/me/agenda-fijos', authenticateSession, requireAdmin, async (req, res) => {
+    const b = bloqueFijoDe(req.body);
+    if (b.error) return res.status(400).json({ error: b.error });
+    try {
+        const r = await pool.query(
+            `INSERT INTO aim_agenda_fijos (user_id, titulo, dias, inicio, fin, desde, hasta, lugar)
+             VALUES ($1, $2, $3::smallint[], $4::time, $5::time, $6::date, $7::date, $8) RETURNING ${SEL_FIJO}`,
+            [req.userSession.userId, b.titulo, b.dias, b.inicio, b.fin, b.desde, b.hasta, b.lugar]);
+        res.json({ fijo: verFijo(r.rows[0]) });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+app.put('/api/me/agenda-fijos/:id', authenticateSession, requireAdmin, async (req, res) => {
+    const b = bloqueFijoDe(req.body);
+    if (b.error) return res.status(400).json({ error: b.error });
+    try {
+        const r = await pool.query(
+            `UPDATE aim_agenda_fijos SET titulo = $3, dias = $4::smallint[], inicio = $5::time, fin = $6::time, desde = $7::date, hasta = $8::date, lugar = $9, updated_at = NOW()
+             WHERE id = $1 AND user_id = $2 RETURNING ${SEL_FIJO}`,
+            [Number(req.params.id) || 0, req.userSession.userId, b.titulo, b.dias, b.inicio, b.fin, b.desde, b.hasta, b.lugar]);
+        if (!r.rowCount) return res.status(404).json({ error: 'Ese bloque no existe o no es tuyo.' });
+        res.json({ fijo: verFijo(r.rows[0]) });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+app.delete('/api/me/agenda-fijos/:id', authenticateSession, requireAdmin, async (req, res) => {
+    try {
+        const r = await pool.query(`DELETE FROM aim_agenda_fijos WHERE id = $1 AND user_id = $2`, [Number(req.params.id) || 0, req.userSession.userId]);
+        if (!r.rowCount) return res.status(404).json({ error: 'Ese bloque no existe o no es tuyo.' });
+        res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

@@ -163,7 +163,23 @@ export async function agendaEnRango(pool, { clubId, userId, desde, hasta, turnos
                 TRIM(CONCAT(ua.name, ' ', COALESCE(ua.surname, ''))) AS ausente, TRIM(CONCAT(us.name, ' ', COALESCE(us.surname, ''))) AS sustituto
          FROM aim_sustituciones s JOIN users ua ON ua.user_id = s.ausente_id JOIN users us ON us.user_id = s.sustituto_id
          WHERE (s.sustituto_id = $1 OR s.ausente_id = $1) AND s.fecha BETWEEN $2::date AND $3::date`, [userId, desde, hastaClases]).catch(() => ({ rows: [] }))).rows;
-    const res = { cierres, clases: aplicarSustituciones(clasesEnRango(grupos, userId, desde, hastaClases, cierres), grupos, subs, userId, cierres), eventos };
+    // Los bloques fijos (AE-688): cada día de la semana que toque, dentro de sus
+    // fechas. No dependen del centro, así que salen también los días de cierre.
+    const fijos = [];
+    const bloques = (await pool.query(
+        `SELECT id, titulo, dias, to_char(inicio, 'HH24:MI') AS inicio, to_char(fin, 'HH24:MI') AS fin, desde::text AS desde, hasta::text AS hasta, lugar
+         FROM aim_agenda_fijos WHERE user_id = $1 AND (desde IS NULL OR desde <= $3::date) AND (hasta IS NULL OR hasta >= $2::date)
+         ORDER BY inicio`, [userId, desde, hasta]).catch(() => ({ rows: [] }))).rows;
+    if (bloques.length) {
+        for (let f = desde; f <= hasta; f = sumarDia(f, 1)) {
+            const ds = diaSemana(f);
+            for (const b of bloques) {
+                if ((b.desde && f < b.desde) || (b.hasta && f > b.hasta) || !(b.dias || []).map(Number).includes(ds)) continue;
+                fijos.push({ id: b.id, fecha: f, titulo: b.titulo, inicio: b.inicio, fin: b.fin, lugar: b.lugar || null });
+            }
+        }
+    }
+    const res = { cierres, clases: aplicarSustituciones(clasesEnRango(grupos, userId, desde, hastaClases, cierres), grupos, subs, userId, cierres), eventos, fijos };
     if (!turnos) return res;
 
     res.horario = (await pool.query(
@@ -261,7 +277,7 @@ export const huellaUsuario = (userId) => crypto.createHash('sha256').update(`aim
 
 // El archivo .ics entero. `ahora` se pasa para que el DTSTAMP no cambie en cada
 // petición (se redondea a la hora): así una petición repetida da lo mismo.
-export function generarIcs({ nombreCalendario, userId = null, clases = [], eventos = [], cierres = {}, turnos = [], desde, hasta, ahora = new Date() }) {
+export function generarIcs({ nombreCalendario, userId = null, clases = [], eventos = [], cierres = {}, turnos = [], fijos = [], desde, hasta, ahora = new Date() }) {
     const dtstamp = sello(new Date(Math.floor(ahora.getTime() / 3600_000) * 3600_000));
     // Final de cada UID: '-<huella de la persona>@aimeducation.es'.
     const arroba = `${userId != null ? `-${huellaUsuario(userId)}` : ''}@${DOMINIO_UID}`;
@@ -270,7 +286,7 @@ export function generarIcs({ nombreCalendario, userId = null, clases = [], event
         'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
         `X-WR-CALNAME:${escaparTexto(nombreCalendario || 'AIM Education')}`,
         'X-WR-TIMEZONE:Europe/Madrid',
-        `X-WR-CALDESC:${escaparTexto('Tus clases, eventos, turnos y días de cierre de AIM Education. Solo lectura: se cambia en la web.')}`,
+        `X-WR-CALDESC:${escaparTexto('Tus clases, eventos, turnos, bloques fijos y días de cierre de AIM Education. Solo lectura: se cambia en la web.')}`,
         'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
         ...VTIMEZONE_MADRID,
     ];
@@ -318,6 +334,16 @@ export function generarIcs({ nombreCalendario, userId = null, clases = [], event
             evento([`UID:evento-${e.id}-${fechaIcs(x.dia)}${arroba}`, ...conHora(x.dia, ini, leerHora(e.end_time)),
                 `SUMMARY:${escaparTexto(e.title || 'Evento')}`, descripcion, lugar, 'CATEGORIES:Evento']);
         }
+    }
+    // Los bloques fijos (AE-688): guardias, reuniones… de cada semana.
+    for (const b of fijos) {
+        evento([
+            `UID:fijo-${b.id}-${fechaIcs(b.fecha)}${arroba}`,
+            ...conHora(b.fecha, b.inicio, b.fin),
+            `SUMMARY:${escaparTexto(b.titulo || 'Ocupado')}`,
+            b.lugar && `LOCATION:${escaparTexto(b.lugar)}`,
+            'CATEGORIES:Ocupado',
+        ]);
     }
     for (const t of turnos) {
         const ini = leerHora(t.entrada);
@@ -444,7 +470,7 @@ export function crearRouterCalendarioMovil({ pool, authenticateSession, requireA
             const a = await agendaEnRango(pool, { clubId, userId, desde, hasta, turnos: true, finClases: finCurso(dia) });
             const ics = generarIcs({
                 nombreCalendario: 'AIM · Mi agenda', userId, desde, hasta,
-                clases: a.clases, eventos: a.eventos, cierres: a.cierres, turnos: turnosEnRango(a, desde, hasta),
+                clases: a.clases, eventos: a.eventos, cierres: a.cierres, turnos: turnosEnRango(a, desde, hasta), fijos: a.fijos,
             });
             res.set('Content-Type', 'text/calendar; charset=utf-8');
             res.set('Content-Disposition', 'inline; filename="aim-mi-agenda.ics"');

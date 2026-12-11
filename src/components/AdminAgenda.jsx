@@ -25,7 +25,8 @@ const RECURRENCIAS_TAREA = [['', 'No se repite'], ['diaria', 'Cada día'], ['sem
 const nombreRecurrencia = (r) => ({ diaria: 'Cada día', semanal: 'Cada semana', quincenal: 'Cada 15 días', mensual: 'Cada mes', anual: 'Cada año' }[r] || null);
 const comoHora = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 // El color de cada cosa que ocupa el día: clases, eventos y las horas del Equipo IT.
-const colorOcupado = (tipo) => tipo === 'clase' ? 'var(--purple)' : tipo === 'it' ? 'var(--c-ingles)' : 'var(--teal)';
+// Los bloques fijos (AE-688), en gris: ocupan, pero no son del club.
+const colorOcupado = (tipo) => tipo === 'clase' ? 'var(--purple)' : tipo === 'it' ? 'var(--c-ingles)' : tipo === 'fijo' ? '#64748B' : 'var(--teal)';
 
 const fechaLarga = (f) => new Date(f + 'T12:00:00')
     .toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -121,6 +122,7 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
     const [editando, setEditando] = useState(null); // tarea nueva o existente
     const [guardando, setGuardando] = useState(false);
     const [movil, setMovil] = useState(false); // «Sincronizar con mi móvil» (#390)
+    const [fijo, setFijo] = useState(null); // bloque fijo nuevo o existente (AE-688)
     // A quién se le pueden poner tareas (la dirección y el Equipo IT): el personal.
     const [personal, setPersonal] = useState([]);
     useEffect(() => {
@@ -226,7 +228,18 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
         // Las horas del Equipo IT, tal y como se planificaron en su apartado: ese
         // rato está ocupado y es lo que hay que fichar.
         ...(datos?.it || []).map(x => ({ ...x, tipo: 'it', nombre: 'Equipo IT', detalle: x.nota || 'Horas planificadas' })),
+        // Los bloques fijos de cada semana (AE-688): guardias, reuniones…
+        ...(datos?.fijos || []).map(x => ({ ...x, tipo: 'fijo', nombre: x.titulo, detalle: x.lugar || 'Bloque fijo' })),
     ].filter(x => x.hora);
+    // Abrir un bloque fijo para cambiarlo (con sus días y fechas, que no vienen en el día).
+    async function abrirFijo(fijoId) {
+        try {
+            const r = await fetch('/api/me/agenda-fijos', { credentials: 'include', cache: 'no-store' });
+            const d = await r.json();
+            const b = (d.fijos || []).find(x => x.id === fijoId);
+            if (b) setFijo({ ...b, desde: b.desde || '', hasta: b.hasta || '', lugar: b.lugar || '' });
+        } catch { showToast?.('No se ha podido abrir.'); }
+    }
 
     // Lo que no tiene hora (o el día de cierre): va arriba, «todo el día».
     const todoElDia = (datos?.eventos || []).filter(e => !e.hora);
@@ -251,6 +264,9 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
             hora: comoHora(desde),
             ocupado: ocupado.filter(dentro),
             tareas: conHora.filter(dentro),
+            // Lo que empezó antes y sigue en esta hora (una guardia de 9 a 12, una
+            // clase de hora y media): esa hora tampoco está libre.
+            sigue: ocupado.filter(x => x.horaFin && enMinutos(x.hora) < desde && enMinutos(x.horaFin) > desde),
         });
     }
     // Tareas que quedaron fuera del horario (p. ej. de antes de configurarlo):
@@ -260,7 +276,7 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
         return m < desdeH * 60 || m >= hastaH * 60;
     });
 
-    const libres = franjas.filter(f => !f.ocupado.length && !f.tareas.length).length;
+    const libres = franjas.filter(f => !f.ocupado.length && !f.tareas.length && !f.sigue.length).length;
     const hechas = (datos?.tareas || []).filter(t => t.hecha).length;
 
     const abrirEn = (hora) => setEditando({ titulo: '', hora, horaFin: '', notas: '', fecha: dia, recurrencia: '' });
@@ -297,6 +313,8 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
                 <button className="btn btn-sm btn-outline" onClick={() => setMovil(true)} title="Tus clases, eventos y turnos en el calendario del móvil">
                     <I.Calendar width={14} height={14} /> Sincronizar con mi móvil
                 </button>
+                <button className="btn btn-sm btn-outline" onClick={() => setFijo({ titulo: '', lugar: '', dias: [], inicio: '', fin: '', desde: '', hasta: '' })}
+                    title="Algo que te ocupa cada semana a la misma hora: una guardia, una reunión…"><I.Plus /> Bloque fijo</button>
                 <button className="btn btn-sm btn-primary" onClick={() => abrirEn('')}><I.Plus /> Nueva tarea</button>
             </div>
 
@@ -333,7 +351,7 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
                 {/* El día, hora a hora */}
                 <div style={{ background: 'var(--bg-2)', border: '1px solid var(--line)', borderRadius: 16, overflow: 'hidden' }}>
                     {franjas.map((f, i) => {
-                        const libre = !f.ocupado.length && !f.tareas.length;
+                        const libre = !f.ocupado.length && !f.tareas.length && !f.sigue.length;
                         return (
                             <div key={f.hora} style={{
                                 display: 'grid', gridTemplateColumns: '56px minmax(0, 1fr)', gap: 12,
@@ -346,23 +364,29 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
                                 <div style={{ padding: '6px 12px 6px 0', display: 'grid', gap: 6, alignContent: 'center' }}>
                                     {f.ocupado.map(o => (
                                         <div key={o.id}
-                                            role={o.tipo === 'clase' && puedePasarLista && o.grupoId ? 'button' : undefined}
-                                            tabIndex={o.tipo === 'clase' && puedePasarLista && o.grupoId ? 0 : undefined}
-                                            title={o.tipo === 'clase' && puedePasarLista && o.grupoId ? 'Pasar lista de esta clase' : undefined}
-                                            onClick={o.tipo === 'clase' && puedePasarLista && o.grupoId ? () => go(`/admin/clases/lista/${o.grupoId}?fecha=${dia}`) : undefined}
-                                            onKeyDown={o.tipo === 'clase' && puedePasarLista && o.grupoId ? (e) => { if (e.key === 'Enter') go(`/admin/clases/lista/${o.grupoId}?fecha=${dia}`); } : undefined}
+                                            role={(o.tipo === 'clase' && puedePasarLista && o.grupoId) || o.tipo === 'fijo' ? 'button' : undefined}
+                                            tabIndex={(o.tipo === 'clase' && puedePasarLista && o.grupoId) || o.tipo === 'fijo' ? 0 : undefined}
+                                            title={o.tipo === 'clase' && puedePasarLista && o.grupoId ? 'Pasar lista de esta clase' : o.tipo === 'fijo' ? 'Cambiar o quitar este bloque fijo' : undefined}
+                                            onClick={o.tipo === 'clase' && puedePasarLista && o.grupoId ? () => go(`/admin/clases/lista/${o.grupoId}?fecha=${dia}`) : o.tipo === 'fijo' ? () => abrirFijo(o.fijoId) : undefined}
+                                            onKeyDown={o.tipo === 'clase' && puedePasarLista && o.grupoId ? (e) => { if (e.key === 'Enter') go(`/admin/clases/lista/${o.grupoId}?fecha=${dia}`); } : o.tipo === 'fijo' ? (e) => { if (e.key === 'Enter') abrirFijo(o.fijoId); } : undefined}
                                             style={{
                                             background: `color-mix(in oklab, ${colorOcupado(o.tipo)} 12%, var(--bg-2))`,
                                             borderLeft: `3px solid ${colorOcupado(o.tipo)}`,
                                             borderRadius: 8, padding: '8px 10px',
-                                            cursor: o.tipo === 'clase' && puedePasarLista && o.grupoId ? 'pointer' : 'default',
+                                            cursor: (o.tipo === 'clase' && puedePasarLista && o.grupoId) || o.tipo === 'fijo' ? 'pointer' : 'default',
                                         }}>
                                             <div style={{ fontWeight: 800, fontSize: 13 }}>{o.nombre}</div>
                                             <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>
                                                 {[o.hora && `${o.hora}${o.horaFin ? `–${o.horaFin}` : ''}`, o.detalle].filter(Boolean).join(' · ')}
                                                 {o.tipo === 'evento' ? ' · evento' : ''}
+                                                {o.tipo === 'fijo' && o.lugar ? ' · cada semana' : ''}
                                                 {o.tipo === 'evento' && o.hasta ? ` · del ${vistaFecha(o.desde)} al ${vistaFecha(o.hasta)}` : ''}
                                             </div>
+                                        </div>
+                                    ))}
+                                    {f.sigue.map(o => (
+                                        <div key={`sigue-${o.id}`} style={{ borderLeft: `3px solid ${colorOcupado(o.tipo)}`, padding: '4px 10px', fontSize: 11, color: 'var(--ink-3)' }}>
+                                            Sigue: {o.nombre} (hasta las {o.horaFin})
                                         </div>
                                     ))}
                                     {f.tareas.map(t => (
@@ -468,6 +492,7 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
             </div>
 
             {movil && <CalendarioMovil onCerrar={() => setMovil(false)} showToast={showToast} />}
+            {fijo && <BloqueFijo valor={fijo} onCerrar={() => setFijo(null)} onGuardado={() => { setFijo(null); cargar(); }} showToast={showToast} />}
 
             {editando && (
                 <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 2000, display: 'grid', placeItems: 'center', padding: 20 }}
@@ -563,6 +588,96 @@ export default function AdminAgenda({ showToast, user, puedePasarLista = false }
                     </form>
                 </div>
             )}
+        </div>
+    );
+}
+
+// Un bloque fijo de la agenda (AE-688): lo que ocupa cada semana a la misma hora
+// y no es una clase ni una tarea (una guardia, una coordinación, una reunión).
+// No lleva alumnos ni se marca como hecho: solo ocupa su hueco.
+const DIAS_FIJO = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const NOMBRES_DIA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+function BloqueFijo({ valor, onCerrar, onGuardado, showToast }) {
+    const [b, setB] = useState(valor);
+    const [guardando, setGuardando] = useState(false);
+    const campo = { fontFamily: 'inherit', fontSize: 14, padding: '9px 10px', borderRadius: 10, border: '1px solid var(--line)', background: 'var(--bg-3)', color: 'var(--ink)' };
+    async function guardar(e) {
+        e.preventDefault();
+        setGuardando(true);
+        try {
+            const r = await fetch(b.id ? `/api/me/agenda-fijos/${b.id}` : '/api/me/agenda-fijos', {
+                method: b.id ? 'PUT' : 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) return showToast?.(d.error || 'No se ha podido guardar.');
+            showToast?.(b.id ? 'Bloque fijo cambiado.' : 'Bloque fijo añadido.');
+            onGuardado();
+        } finally { setGuardando(false); }
+    }
+    async function quitar() {
+        if (!window.confirm(`¿Quitar «${b.titulo}» de tu agenda? Deja de salir todas las semanas.`)) return;
+        const r = await fetch(`/api/me/agenda-fijos/${b.id}`, { method: 'DELETE', credentials: 'include' });
+        if (!r.ok) return showToast?.('No se ha podido quitar.');
+        showToast?.('Bloque fijo quitado.');
+        onGuardado();
+    }
+    const dias = b.dias || [];
+    return (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 2000, display: 'grid', placeItems: 'center', padding: 20 }}
+            onClick={e => { if (e.target === e.currentTarget) onCerrar(); }}>
+            <form onSubmit={guardar} style={{ background: 'var(--bg-2)', borderRadius: 20, width: '100%', maxWidth: 460, maxHeight: 'calc(100dvh - 40px)', overflowY: 'auto', padding: 24, display: 'grid', gap: 14 }}>
+                <div>
+                    <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{b.id ? 'Cambiar el bloque fijo' : 'Nuevo bloque fijo'}</h3>
+                    <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--ink-3)' }}>
+                        Algo que te ocupa cada semana a la misma hora: una guardia, una coordinación, una reunión… Sale en Mi día y en el calendario del móvil, sin alumnos ni marcarlo como hecho.
+                    </p>
+                </div>
+                <div className="field">
+                    <label>Qué es</label>
+                    <input autoFocus value={b.titulo} required maxLength={120} placeholder="Guardia / Coordinación STEM" onChange={e => setB({ ...b, titulo: e.target.value })} style={campo} />
+                </div>
+                <div className="field">
+                    <label>Dónde <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>(si quieres)</span></label>
+                    <input value={b.lugar} maxLength={120} placeholder="Colegio Huerta de la Cruz" onChange={e => setB({ ...b, lugar: e.target.value })} style={campo} />
+                </div>
+                <div className="field">
+                    <label>Qué días</label>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {DIAS_FIJO.map((l, i) => (
+                            <button key={i} type="button" title={NOMBRES_DIA[i]} aria-pressed={dias.includes(i)}
+                                className={`filter-pill ${dias.includes(i) ? 'is-active' : ''}`} style={{ minWidth: 40 }}
+                                onClick={() => setB({ ...b, dias: dias.includes(i) ? dias.filter(x => x !== i) : [...dias, i].sort() })}>{l}</button>
+                        ))}
+                    </div>
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div className="field" style={{ flex: '1 1 120px' }}>
+                        <label>De</label>
+                        <input type="time" required value={b.inicio} onChange={e => setB({ ...b, inicio: e.target.value })} style={campo} />
+                    </div>
+                    <div className="field" style={{ flex: '1 1 120px' }}>
+                        <label>A</label>
+                        <input type="time" required value={b.fin} onChange={e => setB({ ...b, fin: e.target.value })} style={campo} />
+                    </div>
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div className="field" style={{ flex: '1 1 150px' }}>
+                        <label>Desde <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>(si quieres)</span></label>
+                        <input type="date" value={b.desde} onChange={e => setB({ ...b, desde: e.target.value })} style={campo} />
+                    </div>
+                    <div className="field" style={{ flex: '1 1 150px' }}>
+                        <label>Hasta <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>(si quieres)</span></label>
+                        <input type="date" value={b.hasta} onChange={e => setB({ ...b, hasta: e.target.value })} style={campo} />
+                    </div>
+                </div>
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {b.id ? <button type="button" className="btn btn-sm btn-outline" style={{ color: 'var(--red, #E5484D)' }} onClick={quitar}>Quitar</button> : <span />}
+                    <div style={{ display: 'flex', gap: 10 }}>
+                        <button type="button" className="btn btn-outline" onClick={onCerrar}>Cancelar</button>
+                        <button type="submit" className="btn btn-primary" disabled={guardando || !dias.length}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                    </div>
+                </div>
+            </form>
         </div>
     );
 }
