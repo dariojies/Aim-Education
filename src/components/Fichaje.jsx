@@ -48,7 +48,7 @@ const horas = (n) => {
   return Number(n) < 0 && total ? `−${t}` : t;
 };
 const textoJornada = (jornada, horasSemana) => jornada
-  ? `${jornada === 'parcial' ? 'Tiempo parcial' : 'Jornada completa'}${horasSemana != null ? ` · ${String(horasSemana).replace('.', ',')} h/sem` : ''}`
+  ? `${jornada === 'parcial' ? 'Tiempo parcial' : 'Jornada completa'}${horasSemana != null ? ` · ${horas(horasSemana)} a la semana` : ''}`
   : null;
 
 async function enviar(url, body, method = 'POST') {
@@ -1607,11 +1607,25 @@ function GestionFichajes({ showToast }) {
                   <button key={v} type="button" className={`filter-pill ${horario.contrato.jornada === v ? 'is-active' : ''}`}
                     onClick={() => setHorario(h => ({ ...h, contrato: { ...h.contrato, jornada: v } }))}>{l}</button>
                 ))}
-                <input type="number" min="0.5" max="60" step="0.25" placeholder="h/semana" value={horario.contrato.horasSemana}
-                  required={horario.contrato.jornada === 'parcial'}
-                  onChange={e => { const v = e.target.value; setHorario(h => ({ ...h, contrato: { ...h.contrato, horasSemana: v } })); }}
-                  style={{ ...inp, padding: '6px 8px', width: 100 }} />
-                <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>horas a la semana</span>
+                {/* En horas y minutos (no «11,5»): se guarda igual, en horas con decimales. */}
+                {(() => {
+                  const hs = horario.contrato.horasSemana === '' ? null : Number(horario.contrato.horasSemana);
+                  const total = hs == null || !Number.isFinite(hs) ? null : Math.round(hs * 60);
+                  const hh = total == null ? '' : String(Math.floor(total / 60)), mm = total == null ? '' : String(total % 60);
+                  const poner = (h, m) => setHorario(x => ({ ...x, contrato: { ...x.contrato,
+                    horasSemana: h === '' && m === '' ? '' : String((Number(h) || 0) + Math.min(59, Number(m) || 0) / 60) } }));
+                  return (
+                    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12, color: 'var(--ink-3)' }}>
+                      <input type="number" min="0" max="60" step="1" placeholder="h" aria-label="Horas a la semana" value={hh}
+                        required={horario.contrato.jornada === 'parcial'} onChange={e => poner(e.target.value, mm)}
+                        style={{ ...inp, padding: '6px 8px', width: 64 }} />
+                      h
+                      <input type="number" min="0" max="59" step="1" placeholder="min" aria-label="Minutos a la semana" value={mm === '' ? '' : mm}
+                        onChange={e => poner(hh, e.target.value)} style={{ ...inp, padding: '6px 8px', width: 64 }} />
+                      min a la semana
+                    </span>
+                  );
+                })()}
               </div>
               <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>
                 Con las horas contratadas se calculan cada mes las horas ordinarias y las complementarias. A tiempo parcial, el día 1 se le genera y envía su resumen del mes anterior para que confirme que lo ha recibido.

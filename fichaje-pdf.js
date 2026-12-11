@@ -44,7 +44,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const nombreMes = (mes) => { const [y, m] = String(mes).split('-').map(Number); return `${MESES[m - 1]} de ${y}`; };
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 const textoJornada = (c) => !c ? 'Sin indicar'
-    : `${c.jornada === 'parcial' ? 'Tiempo parcial' : 'Completa'}${c.horasSemana != null ? ` · ${String(c.horasSemana).replace('.', ',')} h/semana` : ''}`;
+    : `${c.jornada === 'parcial' ? 'Tiempo parcial' : 'Completa'}${c.horasSemana != null ? ` · ${horas(c.horasSemana)} a la semana` : ''}`;
 
 // La cabecera de siempre (la de las facturas y los gastos).
 function cabecera(doc, empresa, titulo, subtitulo) {
@@ -166,7 +166,7 @@ export function generarInformeJornadaPdf(t, salida) {
     y = cajas(doc, y, [
         ['Tiempo trabajado', hm(t.totalSeg)],
         ['Días con registro', String(diasConRegistro)],
-        ['Jornada', !t.contrato ? 'Sin indicar' : `${t.contrato.jornada === 'parcial' ? 'Parcial' : 'Completa'}${t.contrato.horasSemana != null ? ` · ${String(t.contrato.horasSemana).replace('.', ',')} h/sem` : ''}`],
+        ['Jornada', !t.contrato ? 'Sin indicar' : `${t.contrato.jornada === 'parcial' ? 'Parcial' : 'Completa'}${t.contrato.horasSemana != null ? ` · ${horas(t.contrato.horasSemana)}/sem` : ''}`],
         ['Correcciones y anulaciones', String(nCorr), nCorr ? NARANJA : SUAVE],
     ]);
 
