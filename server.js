@@ -1681,6 +1681,22 @@ async function initDb() {
                 updated_by UUID REFERENCES users(user_id) ON DELETE SET NULL
             )
         `);
+        // Historial del contrato: desde qué día vale cada jornada y horas a la
+        // semana. El cómputo de cada día usa el que valía ese día, para que un
+        // cambio de horas no recalcule los meses de antes (Yuliia: 13,5 h hasta
+        // octubre y 11,5 h desde noviembre). aim_fichaje_contratos sigue con el de ahora.
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS aim_fichaje_contrato_cambios (
+                id SERIAL PRIMARY KEY,
+                user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                desde DATE NOT NULL,
+                jornada VARCHAR(10) NOT NULL,
+                horas_semana NUMERIC(5,2),
+                creado_por UUID REFERENCES users(user_id) ON DELETE SET NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_id, desde)
+            )
+        `);
         // Consentimientos (ticket #255): quién aceptó qué, cuándo, desde dónde y
         // con qué versión de los textos. El RGPD exige poder DEMOSTRAR el
         // consentimiento, así que no basta con una casilla marcada en pantalla.
@@ -20873,6 +20889,21 @@ async function contratoDe(userId, cliente = pool) {
     };
 }
 
+// El historial del contrato (aim_fichaje_contrato_cambios), por fecha.
+async function tramosContrato(userId, cliente = pool) {
+    const r = await cliente.query(
+        `SELECT desde::text AS desde, jornada, horas_semana FROM aim_fichaje_contrato_cambios WHERE user_id = $1 ORDER BY desde`, [userId]);
+    return r.rows.map(x => ({ desde: x.desde, jornada: x.jornada, horasSemana: x.horas_semana == null ? null : Number(x.horas_semana) }));
+}
+// El contrato que valía un día: el último cambio de ese día o de antes (antes
+// del primero, el primero). Sin historial, el de ahora.
+function contratoDelDia(tramos, actual, iso) {
+    if (!tramos.length) return actual;
+    let t = tramos[0];
+    for (const x of tramos) if (x.desde <= iso) t = x;
+    return { ...actual, jornada: t.jornada, horasSemana: t.horasSemana };
+}
+
 // Un fichaje está vigente si no tiene una anulación (ticket #251). Las
 // anulaciones van en su propia tabla: el fichaje original nunca se modifica.
 const FICHAJE_VIGENTE = (alias) => `NOT EXISTS (SELECT 1 FROM aim_fichaje_anulaciones an WHERE an.fichaje_id = ${alias}.id)`;
@@ -21681,7 +21712,7 @@ app.get('/api/admin/fichajes/horario/:userId', authenticateSession, requireAdmin
         const r = await pool.query(
             `SELECT dia, tramo, entrada, salida FROM aim_horario_laboral WHERE user_id = $1 ORDER BY dia, tramo`, [req.params.userId]);
         res.set('Cache-Control', 'no-store');
-        res.json({ nombre: u.rows[0].nombre, dias: r.rows, contrato: await contratoDe(req.params.userId) });
+        res.json({ nombre: u.rows[0].nombre, dias: r.rows, contrato: await contratoDe(req.params.userId), historial: await tramosContrato(req.params.userId) });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -21764,6 +21795,27 @@ app.put('/api/admin/fichajes/horario/:userId', authenticateSession, requireAdmin
                          vacaciones_dias = EXCLUDED.vacaciones_dias, fecha_alta = EXCLUDED.fecha_alta, fecha_baja = EXCLUDED.fecha_baja,
                          updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
                     [req.params.userId, jornada, hs, vacDias, fAlta, fBaja, req.userSession.userId]);
+                // Cambian la jornada o las horas: queda en el historial desde el día
+                // que digan (hoy, si no dicen). La primera vez se guarda también el
+                // de antes, desde el alta, para que los meses pasados no cambien.
+                const prevHs = p?.horas_semana == null ? null : Number(p.horas_semana);
+                if (!p || p.jornada !== jornada || prevHs !== hs) {
+                    // Si no tenía horas puestas, las de ahora valen desde el alta (se
+                    // están poniendo por primera vez, no cambiando).
+                    const primera = !p || prevHs == null;
+                    const desdeTramo = primera ? (fAlta || '2000-01-01') : esFechaISO(contrato.desde) ? contrato.desde : hoyMadrid();
+                    const hay = await client.query(`SELECT 1 FROM aim_fichaje_contrato_cambios WHERE user_id = $1 LIMIT 1`, [req.params.userId]);
+                    const inicio = p?.fecha_alta || '2000-01-01';
+                    if (!primera && !hay.rowCount && inicio < desdeTramo) {
+                        await client.query(
+                            `INSERT INTO aim_fichaje_contrato_cambios (user_id, desde, jornada, horas_semana, creado_por) VALUES ($1, $2::date, $3, $4, $5)
+                             ON CONFLICT (user_id, desde) DO NOTHING`, [req.params.userId, inicio, p.jornada, prevHs, req.userSession.userId]);
+                    }
+                    await client.query(
+                        `INSERT INTO aim_fichaje_contrato_cambios (user_id, desde, jornada, horas_semana, creado_por) VALUES ($1, $2::date, $3, $4, $5)
+                         ON CONFLICT (user_id, desde) DO UPDATE SET jornada = EXCLUDED.jornada, horas_semana = EXCLUDED.horas_semana,
+                             creado_por = EXCLUDED.creado_por, created_at = NOW()`, [req.params.userId, desdeTramo, jornada, hs, req.userSession.userId]);
+                }
                 await auditarFichaje(client, {
                     evento: 'contrato', trabajadorId: req.params.userId, actorId: req.userSession.userId, ip: ipDe(req),
                     datos: {
@@ -21771,7 +21823,7 @@ app.put('/api/admin/fichajes/horario/:userId', authenticateSession, requireAdmin
                             jornada: p.jornada, horasSemana: p.horas_semana == null ? null : Number(p.horas_semana),
                             vacacionesDias: Number(p.vacaciones_dias), fechaAlta: p.fecha_alta || null, fechaBaja: p.fecha_baja || null,
                         } : null,
-                        despues: { jornada, horasSemana: hs, vacacionesDias: vacDias, fechaAlta: fAlta, fechaBaja: fBaja },
+                        despues: { jornada, horasSemana: hs, vacacionesDias: vacDias, fechaAlta: fAlta, fechaBaja: fBaja, ...(esFechaISO(contrato.desde) ? { desde: contrato.desde } : {}) },
                     },
                 });
             }
@@ -21816,8 +21868,27 @@ async function computoMensual(userId, mes) {
     const desde = `${mes}-01`, hasta = `${mes}-${String(nDias).padStart(2, '0')}`;
     const hoy = hoyMadrid();
     const estado = hoy > hasta ? 'cerrado' : hoy >= desde ? 'en_curso' : 'futuro';
-    const contrato = await contratoDe(userId);
-    const reparto = await repartoContrato(userId, contrato.horasSemana);
+    // Cada día, con el contrato que valía ese día (historial del contrato).
+    const actual = await contratoDe(userId);
+    const tramos = await tramosContrato(userId);
+    const repartos = new Map();
+    const repartoDe = async (hs) => {
+        if (hs == null) return null;
+        if (!repartos.has(hs)) repartos.set(hs, await repartoContrato(userId, hs));
+        return repartos.get(hs);
+    };
+    const repartoDia = {};
+    for (let d = 1; d <= nDias; d++) {
+        const iso = `${mes}-${String(d).padStart(2, '0')}`;
+        repartoDia[iso] = await repartoDe(contratoDelDia(tramos, actual, iso).horasSemana);
+    }
+    // El que se enseña del mes: el de hoy (mes en curso), el del último día (mes
+    // cerrado) o el del primero (mes que aún no ha empezado).
+    const diaRef = estado === 'en_curso' ? hoy : estado === 'cerrado' ? hasta : desde;
+    const contrato = contratoDelDia(tramos, actual, diaRef);
+    const reparto = repartoDia[diaRef];
+    const hayContrato = Object.values(repartoDia).some(Boolean);
+    const cambiosContrato = tramos.filter(t => t.desde > desde && t.desde <= hasta);
     const ap = await pool.query(
         `SELECT f.tipo, f.ts, f.dia FROM aim_fichajes f
          WHERE f.user_id = $1 AND f.dia BETWEEN $2::date AND $3::date AND ${FICHAJE_VIGENTE('f')}
@@ -21836,7 +21907,8 @@ async function computoMensual(userId, mes) {
         semana.hasta = iso;
         const trab = (calc.porDia[iso] || 0) / 3600;
         // En el mes en curso solo cuenta lo contratado hasta hoy.
-        let contr = reparto && (estado === 'cerrado' || iso <= hoy) ? reparto.dias[dow] : 0;
+        const rd = repartoDia[iso];
+        let contr = rd && (estado === 'cerrado' || iso <= hoy) ? rd.dias[dow] : 0;
         const nl = noLab[iso] || null;
         const retribuido = !!(nl && (nl.festivo || nl.ausencia?.justifica));
         let just = 0;
@@ -21852,14 +21924,14 @@ async function computoMensual(userId, mes) {
     for (const s of semanas) {
         s.trabajadas = r2h(s.trabajadas); s.contratadas = r2h(s.contratadas); s.justificadas = r2h(s.justificadas);
         // Lo trabajado más lo justificado que pasa de lo contratado es exceso.
-        s.exceso = reparto ? r2h(Math.max(0, s.trabajadas + s.justificadas - s.contratadas)) : 0;
+        s.exceso = hayContrato ? r2h(Math.max(0, s.trabajadas + s.justificadas - s.contratadas)) : 0;
     }
     const trabajadas = r2h(semanas.reduce((a, s) => a + s.trabajadas, 0));
     const exceso = r2h(semanas.reduce((a, s) => a + s.exceso, 0));
     return {
         mes, desde, hasta, estado, jornada: contrato.jornada, horasSemana: contrato.horasSemana,
-        repartoBase: reparto?.base || null,
-        contratadas: reparto ? r2h(semanas.reduce((a, s) => a + s.contratadas, 0)) : null,
+        repartoBase: reparto?.base || null, cambiosContrato,
+        contratadas: hayContrato ? r2h(semanas.reduce((a, s) => a + s.contratadas, 0)) : null,
         justificadas: r2h(semanas.reduce((a, s) => a + s.justificadas, 0)),
         trabajadas, ordinarias: r2h(Math.max(0, trabajadas - exceso)), complementarias: exceso,
         semanas, dias,

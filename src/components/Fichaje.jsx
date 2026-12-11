@@ -439,6 +439,10 @@ function ComputoMes({ persona, fondo = 'var(--bg-2)' }) {
           )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: 'var(--ink-3)' }}>
             <span>{c.horasSemana == null ? 'Sin horas contratadas indicadas: solo se cuentan las trabajadas.' : textoJornada(c.jornada, c.horasSemana)}</span>
+            {/* Si el contrato cambió este mes, desde qué día (cada día cuenta con el suyo). */}
+            {c.cambiosContrato?.map(t => (
+              <span key={t.desde}>· desde el {t.desde.split('-').reverse().slice(0, 2).join('/')}: {textoJornada(t.jornada, t.horasSemana)}</span>
+            ))}
             {c.semanas?.length > 0 && <button className="btn btn-sm btn-outline" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => setVerSemanas(v => !v)}>{verSemanas ? 'Ocultar semanas' : 'Ver por semanas'}</button>}
           </div>
           {verSemanas && (
@@ -1435,9 +1439,15 @@ function GestionFichajes({ showToast }) {
       const [m, t] = suyos.length >= 2 ? suyos : suyos.length === 1 ? (suyos[0].entrada >= '14:00' ? [null, suyos[0]] : [suyos[0], null]) : [null, null];
       return { dia, trabaja: !!(m || t), manana: !!m, m: m || vacio, tarde: !!t, t: t || vacio };
     });
+    const hoy = new Date();
+    const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
     setHorario({
       userId: t.userId, nombre: t.nombre, dias,
+      // Lo de antes, para saber si cambian la jornada o las horas (y pedir desde cuándo).
+      original: { jornada: d.contrato?.jornada || 'completa', horasSemana: d.contrato?.horasSemana ?? null },
+      historial: d.historial || [],
       contrato: {
+        desde: hoyIso,
         jornada: d.contrato?.jornada || 'completa', horasSemana: d.contrato?.horasSemana == null ? '' : String(d.contrato.horasSemana),
         // Se edita en meses trabajados (2,5 días por mes, #386); se guarda en días.
         vacacionesMeses: d.contrato?.vacacionesDias == null ? '10' : String(Math.round(d.contrato.vacacionesDias / 2.5 * 10) / 10),
@@ -1627,6 +1637,24 @@ function GestionFichajes({ showToast }) {
                   );
                 })()}
               </div>
+              {(() => {
+                const o = horario.original, c = horario.contrato;
+                const hs = c.horasSemana === '' ? null : Math.round(Number(c.horasSemana) * 100) / 100;
+                const cambia = o.jornada !== c.jornada || (o.horasSemana == null ? null : Number(o.horasSemana)) !== hs;
+                return cambia && o.horasSemana != null ? (
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--ink-2)' }}>
+                    <b>Desde</b>
+                    <input type="date" required value={c.desde} onChange={e => { const v = e.target.value; setHorario(h => ({ ...h, contrato: { ...h.contrato, desde: v } })); }}
+                      style={{ ...inp, padding: '6px 8px' }} />
+                    <span style={{ color: 'var(--ink-3)' }}>Los días de antes se siguen contando con lo que tenía.</span>
+                  </label>
+                ) : null;
+              })()}
+              {horario.historial.length > 0 && (
+                <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                  <b>Historial:</b> {horario.historial.map(t => `${t.jornada === 'parcial' ? 'parcial' : 'completa'}${t.horasSemana != null ? `, ${horas(t.horasSemana)}` : ''} desde el ${t.desde.split('-').reverse().join('/')}`).join(' · ')}
+                </span>
+              )}
               <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>
                 Con las horas contratadas se calculan cada mes las horas ordinarias y las complementarias. A tiempo parcial, el día 1 se le genera y envía su resumen del mes anterior para que confirme que lo ha recibido.
               </span>
