@@ -9,7 +9,7 @@ import { fmtFechaLarga } from '../fechas.js';
 //    clase, cuáles están programados y cuáles no, para preparar las sesiones
 //    por adelantado y, llegado el día, abrirla y evaluar;
 //    qué contenidos trabajan, sus categorías y en cuál se evalúa cada una; debajo,
-//    las estrellas (1 a 3) de cada alumno en cada categoría evaluada ese día.
+//    las estrellas (1 a 5) de cada alumno en cada categoría evaluada ese día.
 //  · Notas del trimestre: la media de cada alumno por categoría, sobre 5.
 //  · Fichero de actividades: las que se reutilizan de una sesión a otra.
 //  · Currículo: categorías, contenidos y objetivos de cada actividad (los cambian
@@ -35,7 +35,7 @@ async function api(url, opts = {}) {
 }
 
 // Estrellas: `max` huecos, se pulsa para poner; pulsar la misma la quita.
-function Estrellas({ valor, max = 3, onCambio, tam = 22, soloVer = false }) {
+function Estrellas({ valor, max = 5, onCambio, tam = 22, soloVer = false }) {
   return (
     <span style={{ display: 'inline-flex', gap: 2 }}>
       {Array.from({ length: max }, (_, i) => {
@@ -95,7 +95,7 @@ export default function AdminEvaluacion({ showToast }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-3)', maxWidth: 760 }}>
-        Cada sesión se evalúa con 1 a 3 estrellas por alumno en la categoría que se trabaja ese día.
+        Cada sesión se evalúa con 1 a 5 estrellas por alumno en la categoría que se trabaja ese día.
       </p>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {pestanas.map(([id, l]) => (
@@ -416,35 +416,28 @@ function Sesion({ clase, fecha, onVolver, showToast }) {
       <div style={caja}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
           <b style={{ fontSize: 14 }}>Evaluación del día</b>
-          <span style={suave}>{evaluadas.length ? `De 1 a 3 estrellas en ${evaluadas.map(nombreCat).join(', ')}. Pulsa la misma estrella para quitarla.` : 'Marca en qué categoría se evalúa alguna actividad y guarda la sesión.'}</span>
+          <span style={suave}>{evaluadas.length ? `De 1 a 5 estrellas en ${evaluadas.map(nombreCat).join(', ')}. Pulsa la misma estrella para quitarla.` : 'Marca en qué categoría se evalúa alguna actividad y guarda la sesión.'}</span>
         </div>
         {evaluadas.length > 0 && (sucio || !datos.sesion?.id) && <p style={{ margin: 0, fontSize: 12, color: '#b45309' }}>Guarda la sesión para poder poner las notas.</p>}
         {evaluadas.length > 0 && (
           alumnos.length ? (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 14 }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left', padding: '6px 8px', fontSize: 12, color: 'var(--ink-3)' }}>Alumno</th>
-                    {evaluadas.map(c => <th key={c} style={{ padding: '6px 8px', fontSize: 12, color: 'var(--purple)', whiteSpace: 'nowrap' }}>{nombreCat(c)}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {alumnos.map(al => {
-                    const falta = al.status === 'absent';
-                    return (
-                      <tr key={al.id} style={{ borderTop: '1px solid var(--line)', opacity: falta ? 0.5 : 1 }}>
-                        <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{al.nombre}{falta && <span style={{ ...suave, marginLeft: 6 }}>(faltó)</span>}</td>
-                        {evaluadas.map(c => (
-                          <td key={c} style={{ padding: '4px 8px', textAlign: 'center' }}>
-                            <Estrellas valor={notas[`${al.id}|${c}`] ?? null} onCambio={v => poner(al.id, c, v)} />
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            // Filas que bajan de línea si no caben (con 5 estrellas la tabla ya no
+            // cabía en el móvil y se deslizaba hacia los lados).
+            <div style={{ display: 'grid', fontSize: 14 }}>
+              {alumnos.map(al => {
+                const falta = al.status === 'absent';
+                return (
+                  <div key={al.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 16px', padding: '6px 8px', borderTop: '1px solid var(--line)', opacity: falta ? 0.5 : 1 }}>
+                    <span style={{ flex: '1 1 150px', minWidth: 0 }}>{al.nombre}{falta && <span style={{ ...suave, marginLeft: 6 }}>(faltó)</span>}</span>
+                    {evaluadas.map(c => (
+                      <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        {evaluadas.length > 1 && <span style={{ fontSize: 12, color: 'var(--purple)', fontWeight: 700 }}>{nombreCat(c)}</span>}
+                        <Estrellas valor={notas[`${al.id}|${c}`] ?? null} onCambio={v => poner(al.id, c, v)} />
+                      </span>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           ) : <p style={{ margin: 0, ...suave }}>Esta clase no tiene alumnos ese día.</p>
         )}
@@ -559,7 +552,7 @@ function Trimestre() {
                     {datos.categorias.map(k => {
                       const c = a.categorias[k.id];
                       return (
-                        <div key={k.id} style={{ fontSize: 13 }} title={c ? `Media ${String(c.media).replace('.', ',')} de 3 en ${c.veces} sesi${c.veces === 1 ? 'ón' : 'ones'}` : 'Sin notas'}>
+                        <div key={k.id} style={{ fontSize: 13 }} title={c ? `Media ${String(c.media).replace('.', ',')} de 5 en ${c.veces} sesi${c.veces === 1 ? 'ón' : 'ones'}` : 'Sin notas'}>
                           <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--purple)' }}>{k.nombre}</span>
                           {c ? <span><Estrellas valor={c.nota} max={5} soloVer tam={15} /> <b style={{ fontSize: 12 }}>{String(c.nota).replace('.', ',')}</b></span> : <span style={suave}>—</span>}
                         </div>

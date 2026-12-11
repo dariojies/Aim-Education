@@ -10,9 +10,10 @@
 //  · Sesiones: lo que se hizo en una clase un día, con sus actividades (del
 //    fichero o escritas en el momento). Cada actividad dice qué contenidos trabaja,
 //    a qué categorías pertenece y en cuál se evalúa ese día.
-//  · Notas: de 1 a 3 estrellas por alumno y categoría evaluada, cada día. Al final
-//    del trimestre, la media se pasa a una nota sobre 5: media ÷ 3 × 5, redondeada
-//    a media estrella.
+//  · Notas: de 1 a 5 estrellas por alumno y categoría evaluada, cada día (hasta
+//    dic. 2026 eran de 1 a 3: AE-687). Cada nota guarda sobre cuánto se puso
+//    («sobre», 3 o 5) y la media del trimestre se hace sobre 5 (3 de 3 = 5 de 5),
+//    redondeada a media estrella.
 //
 // Es una prueba interna: las familias no ven nada de esto.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -87,6 +88,14 @@ export async function crearTablasEvaluacion(client) {
             actualizado_at TIMESTAMPTZ DEFAULT NOW(),
             PRIMARY KEY (sesion_id, student_id, categoria_id)
         )`);
+    // AE-687: de 1 a 5 estrellas. Las que ya había (de 1 a 3) se quedan con su
+    // escala (sobre = 3) y la media las pasa a sobre 5.
+    await client.query(`ALTER TABLE aim_eval_notas ADD COLUMN IF NOT EXISTS sobre SMALLINT NOT NULL DEFAULT 3`);
+    await client.query(`ALTER TABLE aim_eval_notas DROP CONSTRAINT IF EXISTS aim_eval_notas_estrellas_check`);
+    await client.query(`DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'aim_eval_notas_escala') THEN
+            ALTER TABLE aim_eval_notas ADD CONSTRAINT aim_eval_notas_escala CHECK (sobre IN (3, 5) AND estrellas BETWEEN 1 AND sobre);
+        END IF; END $$`);
     // Las observaciones del profe para el boletín (AE-667): una por alumno, clase y trimestre.
     await client.query(`
         CREATE TABLE IF NOT EXISTS aim_eval_observaciones (
@@ -123,8 +132,10 @@ export function trimestreDeFecha(fecha) {
     if (m >= 9) return { curso: y, t: 1 };
     return { curso: y - 1, t: m <= 3 ? 2 : 3 };
 }
-// De la media de estrellas (1 a 3) a la nota sobre 5, a media estrella.
-export const notaSobre5 = (media) => (media == null ? null : Math.round((media / 3) * 5 * 2) / 2);
+// La media (ya sobre 5: ver MEDIA_SOBRE_5) redondeada a media estrella.
+export const notaSobre5 = (media) => (media == null ? null : Math.round(media * 2) / 2);
+// La media de las notas pasadas a sobre 5, sea cual sea su escala (AE-687).
+const MEDIA_SOBRE_5 = `AVG(n.estrellas * 5.0 / n.sobre)::float`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -387,7 +398,8 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
             const s = (await pool.query(
                 `SELECT s.id, s.notas, s.actividades, s.updated_at, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS autor
                  FROM aim_eval_sesiones s LEFT JOIN users u ON u.user_id = s.autor_id WHERE s.group_id = $1 AND s.fecha = $2::date`, [g.group_id, fecha])).rows[0];
-            const notas = s ? (await pool.query(`SELECT student_id, categoria_id, estrellas FROM aim_eval_notas WHERE sesion_id = $1`, [s.id])).rows : [];
+            // Las de antes (sobre 3) se enseñan ya en la escala de 5 (1→2, 2→3, 3→5).
+            const notas = s ? (await pool.query(`SELECT student_id, categoria_id, CASE WHEN sobre = 5 THEN estrellas ELSE ROUND(estrellas * 5.0 / sobre)::int END AS estrellas FROM aim_eval_notas WHERE sesion_id = $1`, [s.id])).rows : [];
             // Lo que les ha parecido la clase a los alumnos (AE-666), desde el aula de la clase.
             const v = (await pool.query(`SELECT AVG(estrellas)::float AS media, COUNT(*)::int AS n FROM aim_clase_valoraciones WHERE group_id = $1 AND fecha = $2::date`, [g.group_id, fecha]).catch(() => ({ rows: [{}] }))).rows[0];
             res.set('Cache-Control', 'no-store');
@@ -429,7 +441,7 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
             res.json({ success: true, id: r.rows[0].id, actividades });
         } catch (err) { fallo(res, err); }
     });
-    // Una nota: de 1 a 3 estrellas, o null para quitarla.
+    // Una nota: de 1 a 5 estrellas, o null para quitarla.
     router.put('/api/admin/evaluacion/nota', ...ver, async (req, res) => {
         try {
             const s = (await pool.query(`SELECT id, group_id, actividades FROM aim_eval_sesiones WHERE id = $1`, [Number(req.body?.sesionId) || 0])).rows[0];
@@ -443,11 +455,11 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
             if (e === null) {
                 await pool.query(`DELETE FROM aim_eval_notas WHERE sesion_id = $1 AND student_id = $2 AND categoria_id = $3`, [s.id, req.body.studentId, cat]);
             } else {
-                if (![1, 2, 3].includes(e)) corta(400, 'De 1 a 3 estrellas.');
+                if (![1, 2, 3, 4, 5].includes(e)) corta(400, 'De 1 a 5 estrellas.');
                 await pool.query(
-                    `INSERT INTO aim_eval_notas (sesion_id, student_id, categoria_id, estrellas, actualizado_por)
-                     VALUES ($1, $2, $3, $4, $5)
-                     ON CONFLICT (sesion_id, student_id, categoria_id) DO UPDATE SET estrellas = EXCLUDED.estrellas,
+                    `INSERT INTO aim_eval_notas (sesion_id, student_id, categoria_id, estrellas, sobre, actualizado_por)
+                     VALUES ($1, $2, $3, $4, 5, $5)
+                     ON CONFLICT (sesion_id, student_id, categoria_id) DO UPDATE SET estrellas = EXCLUDED.estrellas, sobre = 5,
                          actualizado_por = EXCLUDED.actualizado_por, actualizado_at = NOW()`,
                     [s.id, req.body.studentId, cat, e, req.userSession.userId]);
             }
@@ -518,7 +530,7 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
             const [desde, hasta] = trimestre(curso, t);
             const r = await pool.query(
                 `SELECT n.student_id, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS nombre, n.categoria_id,
-                        AVG(n.estrellas)::float AS media, COUNT(*)::int AS veces
+                        ${MEDIA_SOBRE_5} AS media, COUNT(*)::int AS veces
                  FROM aim_eval_notas n JOIN aim_eval_sesiones s ON s.id = n.sesion_id JOIN users u ON u.user_id = n.student_id
                  WHERE s.group_id = $1 AND s.fecha BETWEEN $2::date AND $3::date
                  GROUP BY 1, 2, 3 ORDER BY 2`, [g.group_id, desde, hasta]);
@@ -579,7 +591,7 @@ export function crearEvaluacion({ pool, clubId, authenticateSession, requireSecc
             const [desde, hasta] = trimestre(curso, t);
             const r = await pool.query(
                 `SELECT n.student_id, TRIM(CONCAT(u.name, ' ', COALESCE(u.surname, ''))) AS nombre, n.categoria_id,
-                        AVG(n.estrellas)::float AS media, COUNT(*)::int AS veces
+                        ${MEDIA_SOBRE_5} AS media, COUNT(*)::int AS veces
                  FROM aim_eval_notas n JOIN aim_eval_sesiones s ON s.id = n.sesion_id JOIN users u ON u.user_id = n.student_id
                  WHERE s.group_id = $1 AND s.fecha BETWEEN $2::date AND $3::date
                  GROUP BY 1, 2, 3`, [g.group_id, desde, hasta]);
