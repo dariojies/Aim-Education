@@ -81,6 +81,7 @@ import { CookieBanner, registrarVisita } from './components/Cookies';
 import AvisosWeb from './components/AvisosWeb';
 import { esApp, desactivarAvisos, revisarAvisosTrasEntrar } from './app-movil';
 import { seccionDeRuta } from './rutasAdmin';
+import { ocultarCifrasOtraVez } from './components/ModoDiscreto.jsx';
 
 export const RouterContext = createContext({ path: '/', go: () => {}, user: null });
 export const useRouter = () => useContext(RouterContext);
@@ -146,6 +147,7 @@ export default function App() {
   }, []);
 
   const handleLoginSuccess = (u) => {
+    ocultarCifrasOtraVez(); // AE-684: al entrar, las cifras salen borrosas
     setUser(u);
     setUserChecked(true); // mark checked so dashboard/admin don't block on the /api/me race
     setCaducada(false);
@@ -189,6 +191,7 @@ export default function App() {
     // se salga desde el área de familias o desde el panel.
     if (esApp) await desactivarAvisos();
     await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    ocultarCifrasOtraVez(); // AE-684: al volver a entrar, las cifras salen borrosas
     setUser(null);
     setSinConexion(false);
     cuentaEliminada.current = false;

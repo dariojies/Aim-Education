@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { I } from './Icons.jsx';
 
-// Modo discreto (AE-684): con gente alrededor, un botón difumina todos los
-// importes en euros del panel para que no se puedan leer. Mientras está activo,
-// cualquier texto con una cifra en euros (también lo que aparezca después al
-// cambiar de pantalla) queda borroso. Se recuerda en este dispositivo.
-const CLAVE = 'aim.modoDiscreto';
+// Modo discreto (AE-684): los importes en euros del panel salen borrosos para
+// que no los lea quien esté alrededor. Mientras está activo, cualquier texto con
+// una cifra en euros (también lo que aparezca después al cambiar de pantalla)
+// queda borroso. Empieza SIEMPRE activado: al pulsar el ojo se ven, pero solo en
+// esta pestaña y hasta cerrar sesión. Al volver a entrar, o en otra pestaña,
+// vuelven a salir borrosas.
+const CLAVE = 'aim.cifrasVistas';
+// Al cerrar sesión o entrar: otra vez borrosas.
+export function ocultarCifrasOtraVez() {
+  try { sessionStorage.removeItem(CLAVE); localStorage.removeItem('aim.modoDiscreto'); } catch { /* sin almacenamiento */ }
+}
 const IMPORTE = /\d[\d.,]*\s?€|€\s?\d/;
 const MARCA = 'cifra-discreta';
 
@@ -22,9 +28,9 @@ function desmarcar() {
 }
 
 export default function ModoDiscreto() {
-  const [activo, setActivo] = useState(() => { try { return localStorage.getItem(CLAVE) === '1'; } catch { return false; } });
+  const [activo, setActivo] = useState(() => { try { return sessionStorage.getItem(CLAVE) !== '1'; } catch { return true; } });
   useEffect(() => {
-    try { localStorage.setItem(CLAVE, activo ? '1' : '0'); } catch { /* sin almacenamiento */ }
+    try { if (activo) sessionStorage.removeItem(CLAVE); else sessionStorage.setItem(CLAVE, '1'); } catch { /* sin almacenamiento */ }
     document.documentElement.classList.toggle('modo-discreto', activo);
     if (!activo) { desmarcar(); return undefined; }
     marcar(document.body);
