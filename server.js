@@ -49,6 +49,7 @@ import { crearChats, crearTablasChats, avisosChats, achicarFoto } from './chats.
 import { crearAulasClase, crearTablasAulasClase, avisosAulaClaseFamilia, avisosAulaClasePersonal } from './aulas-clase.js';
 import { crearListas, crearTablasListas, listasComoSegmentos, resolverLista, correosDeLista } from './listas.js';
 import { crearColegios, crearTablasColegios, colegiosPorContestar } from './colegios.js';
+import { crearFichaGoogle } from './ficha-google.js';
 import { crearYouTube } from './youtube.js';
 import { crearLinkedIn } from './linkedin.js';
 import { crearPersonal, crearTablasPersonal, avisosEspacio, recordarCertificados } from './personal.js';
@@ -5988,6 +5989,11 @@ app.use(chatsInternos.router);
 // Las listas hechas a mano y sus personas (Personas → Contactos, #499).
 app.use(crearListas({ pool, authenticateSession, requireSeccion, correosCon }));
 // Oferta educativa para colegios (#652): su página con enlace propio y Colegios en el panel.
+// La ficha de Google con el horario y los cierres de la web (AE-694).
+const fichaGoogle = crearFichaGoogle({ pool, authenticateSession, requireSeccion, baseWeb });
+app.use(fichaGoogle.router);
+fichaGoogle.arrancar();
+
 app.use(crearColegios({
     pool, authenticateSession, requireSeccion, urlPublica: URL_PUBLICA_WEB,
     mandar: async (clave, to, vars) => {

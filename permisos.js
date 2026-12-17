@@ -119,6 +119,8 @@ export function permisosDe(rol) {
             groups: !trabajador,
             instructors: !instructor,
             portada: !instructor,
+            // La ficha de Google (AE-694): su horario y sus cierres, como la portada.
+            fichaGoogle: !instructor,
             // Los avisos y llamadas a la acción de la web (#341), como la portada.
             ctas: !instructor,
             // Las consultas del formulario de contacto de la web (ticket #295):

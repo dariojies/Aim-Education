@@ -46,6 +46,7 @@ export const RUTAS_ADMIN = {
   objetos: ['objetos', 'objetos-perdidos'],
   brickslab: ['brickslab'],
   portada: ['portada'],
+  fichaGoogle: ['ficha-google'],
   ctas: ['avisos'],
   news: ['noticias'],
   rangos: ['rangos'],

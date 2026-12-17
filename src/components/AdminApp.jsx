@@ -46,6 +46,7 @@ import AdminComunicaciones from './AdminComunicaciones.jsx';
 import AdminResumen from './AdminResumen.jsx';
 import AdminRangosPermisos from './AdminRangosPermisos.jsx';
 import AdminCtas from './AdminCtas.jsx';
+import AdminFichaGoogle from './AdminFichaGoogle.jsx';
 import AdminRedes from './AdminRedes.jsx';
 import FusionarFichas, { AvisoRepetida } from './FusionarFichas.jsx';
 import AdminBandeja from './AdminBandeja.jsx';
@@ -117,6 +118,7 @@ function sectionLabel(id, pestana) {
     instructors: "Personal",
     agenda: "Mi día",
     portada: "Portada",
+    fichaGoogle: "Ficha de Google",
     contactos: "Consultas web",
     candidatos: "Candidatos",
     incidencias: "Incidencias",
@@ -7081,6 +7083,8 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
       heading: "Web", items: [
         { id: "portada", label: "Portada", icon: <I.Portada /> },
         { id: "ctas", label: "Avisos y CTA", icon: <I.Bulb /> },
+        // El horario y los cierres de la ficha de Google (AE-694).
+        { id: "fichaGoogle", label: "Ficha de Google", icon: <I.Globe width={18} height={18} /> },
       ]
     },
     {
@@ -7321,6 +7325,7 @@ export default function AdminApp({ user, onLogout, subroute = "overview", ticket
           )}
           {ver("portada") && <AjustesPortada showToast={showToast} />}
           {ver("ctas") && <AdminCtas showToast={showToast} />}
+          {ver("fichaGoogle") && <AdminFichaGoogle showToast={showToast} />}
           {ver("settings") && <AdminSettings />}
           {ver("reportes") && <Reportes user={user} permisos={permisos} showToast={showToast} enlace={enlace} />}
           {ver("titulos") && <AdminExamenes showToast={showToast} />}
