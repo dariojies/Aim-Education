@@ -29,20 +29,33 @@ export function imprimirCartas(filas, { conGoogle } = {}) {
     'Escribe el usuario y la contraseña provisional, tal cual (mayúsculas incluidas).',
     'Te pedirá una contraseña nueva: elige una que recuerdes y no se la digas a nadie.',
   ];
-  const carta = (f) => `
+  // Si la contraseña es solo para Google (quien ya entra en la web con la suya
+  // la conserva), la carta es la de su cuenta de Google.
+  const pasosGoogle = [
+    'Entra en <b>mail.google.com</b> (o en cualquier app de Google) con tu correo del club.',
+    'Escribe la contraseña provisional, tal cual (mayúsculas incluidas).',
+    'Google te pedirá una contraseña nueva: elige una que recuerdes y no se la digas a nadie.',
+  ];
+  const carta = (f) => {
+    const soloGoogle = f.web === false;
+    const nota = soloGoogle
+      ? (f.conserva ? 'Es tu cuenta de Google del club (Gmail, Drive…). En la web sigues entrando como siempre: con tu contraseña o con el botón «Entrar con Google».' : 'Es tu cuenta de Google del club (Gmail, Drive…). En la web puedes entrar con el botón «Entrar con Google».')
+      : (conGoogle ? 'Es también tu cuenta de Google del club (Gmail, Drive…): la primera vez se entra con esta misma contraseña provisional y Google también pedirá cambiarla. En la web puedes entrar después con el botón «Entrar con Google».' : '');
+    return `
     <section class="carta"><div class="tarjeta">
       <div class="franja"></div>
-      <div class="cab"><img src="${logo}" alt="Aim Education"><div class="tit"><div class="eti">Tu acceso a la web</div><h2>${esc(`${f.nombre} ${f.apellidos}`.trim())}</h2></div></div>
+      <div class="cab"><img src="${logo}" alt="Aim Education"><div class="tit"><div class="eti">${soloGoogle ? 'Tu cuenta de Google del club' : 'Tu acceso a la web'}</div><h2>${esc(`${f.nombre} ${f.apellidos}`.trim())}</h2></div></div>
       <div class="cuerpo">
         <div>
-          <div class="dato"><small>Usuario</small><div>${esc(f.email)}</div></div>
+          <div class="dato"><small>${soloGoogle ? 'Correo del club' : 'Usuario'}</small><div>${esc(f.email)}</div></div>
           <div class="dato k"><small>Contraseña provisional</small><div class="clave">${esc(f.password)}</div></div>
-          ${conGoogle ? '<p class="nota">Es también tu cuenta de Google del club (Gmail, Drive…): la primera vez se entra con esta misma contraseña provisional y Google también pedirá cambiarla. En la web puedes entrar después con el botón «Entrar con Google».</p>' : ''}
+          ${nota ? `<p class="nota">${nota}</p>` : ''}
         </div>
-        <ol>${pasos.map(p => `<li><span>${p}</span></li>`).join('')}</ol>
+        <ol>${(soloGoogle ? pasosGoogle : pasos).map(p => `<li><span>${p}</span></li>`).join('')}</ol>
       </div>
       <div class="pie">¿Algún problema para entrar? Pregunta en recepción o escribe a <b>info@aimeducation.es</b></div>
     </div></section>`;
+  };
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Accesos de los alumnos</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@700;800&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet"><style>
     @page { size: A4; margin: 10mm; }
@@ -256,7 +269,13 @@ export default function CuentasAlumnos({ onCerrar, showToast }) {
     const ids = [...elegidos];
     if (!ids.length || (!enWeb && !enGoogle)) return;
     const partes = [`Se va a generar una contraseña provisional para ${ids.length} alumno${ids.length !== 1 ? 's' : ''}.`];
-    if (enWeb) partes.push(`· En la web: la que tuvieran deja de valer${yaUsanWeb ? ` (${yaUsanWeb} ya entraban con la suya)` : ''}; al entrar se les pedirá una nueva.`);
+    if (enWeb) {
+      const nuevos = ids.length - yaUsanWeb;
+      if (nuevos) partes.push(nuevos === 1
+        ? '· En la web: a 1 alumno se le pone esta provisional; al entrar se le pedirá una nueva.'
+        : `· En la web: a ${nuevos} alumnos se les pone esta provisional; al entrar se les pedirá una nueva.`);
+      if (yaUsanWeb) partes.push(`· ${yaUsanWeb === 1 ? '1 ya entra' : `${yaUsanWeb} ya entran`} en la web con su contraseña y la ${yaUsanWeb === 1 ? 'conserva' : 'conservan'}: su provisional es solo para Google.`);
+    }
     if (enGoogle) partes.push(`· En Google: se crean ${nuevosEnGoogle} cuenta${nuevosEnGoogle !== 1 ? 's' : ''} nueva${nuevosEnGoogle !== 1 ? 's' : ''} y a las demás se les cambia la contraseña.`);
     partes.push('', 'Las contraseñas solo se ven al terminar: imprime las cartas o descarga el fichero antes de cerrar.');
     if (!window.confirm(partes.join('\n'))) return;
@@ -309,7 +328,7 @@ export default function CuentasAlumnos({ onCerrar, showToast }) {
             <h2 id="ca-titulo" style={{ margin: 0 }}>Cuentas de los alumnos</h2>
             <p className="sub" style={{ margin: '4px 0 0' }}>
               Los alumnos de este curso con correo del club{datos ? ` (@${datos.dominio})` : ''}: una contraseña provisional para cada uno,
-              en la web y en su cuenta de Google. Al entrar por primera vez se les pide poner la suya.
+              en la web y en su cuenta de Google. Al entrar por primera vez se les pide poner la suya. Quien ya entra en la web con su contraseña la conserva: a él solo se le prepara Google.
             </p>
           </div>
           <button type="button" className="icon-btn" aria-label="Cerrar" onClick={cerrar} disabled={!!progreso}><I.X width={16} height={16} /></button>
@@ -447,8 +466,9 @@ export default function CuentasAlumnos({ onCerrar, showToast }) {
                         {h.error ? <span style={{ color: 'var(--orange)' }}>{h.error}</span> : (
                           <>
                             {h.web && 'Web lista'}
-                            {h.google && `${h.web ? ' · ' : ''}Google: ${h.google === 'creada' ? 'cuenta creada' : 'contraseña cambiada'}`}
-                            {h.errorGoogle && <span style={{ color: 'var(--orange)' }}>{h.web ? ' · ' : ''}Google: {h.errorGoogle}</span>}
+                            {h.conserva && 'Web: conserva la suya'}
+                            {h.google && `${h.web || h.conserva ? ' · ' : ''}Google: ${h.google === 'creada' ? 'cuenta creada' : 'contraseña cambiada'}`}
+                            {h.errorGoogle && <span style={{ color: 'var(--orange)' }}>{h.web || h.conserva ? ' · ' : ''}Google: {h.errorGoogle}</span>}
                           </>
                         )}
                       </td>

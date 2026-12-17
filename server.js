@@ -3516,6 +3516,8 @@ app.get('/api/admin/cuentas-alumnos', authenticateSession, requireAdmin, async (
 // Prepara las cuentas de unos cuantos alumnos (la pantalla los manda de 10 en
 // 10): una contraseña provisional para cada uno, en la web y, si se pide, en
 // Google. Devuelve las contraseñas para imprimir las cartas y el fichero CSV.
+// Quien ya entra en la web con una contraseña suya la conserva: la provisional
+// es entonces solo para Google (la web no puede copiar a Google la que eligió).
 app.post('/api/admin/cuentas-alumnos/preparar', authenticateSession, requireAdmin, async (req, res) => {
     const rol = req.userSession?.rol;
     if (!mandaAlMenos(rol, 'secretaria')) return res.status(403).json({ error: 'Solo secretaría y dirección.' });
@@ -3524,7 +3526,9 @@ app.post('/api/admin/cuentas-alumnos/preparar', authenticateSession, requireAdmi
     const enGoogle = !!req.body?.google, enWeb = req.body?.web !== false;
     try {
         const r = await pool.query(
-            `SELECT u.user_id, u.name, u.surname, u.email, u.role, u.dev_role, ar.rango FROM users u LEFT JOIN aim_rangos ar ON ar.user_id = u.user_id
+            `SELECT u.user_id, u.name, u.surname, u.email, u.role, u.dev_role, u.requires_password_change, ar.rango,
+                    (a.user_id IS NOT NULL) AS entro_web
+             FROM users u LEFT JOIN aim_rangos ar ON ar.user_id = u.user_id LEFT JOIN aim_accesos a ON a.user_id = u.user_id
              WHERE u.user_id::text = ANY($1::text[])`, [ids]);
         const hechos = [];
         for (const u of r.rows) {
@@ -3541,8 +3545,10 @@ app.post('/api/admin/cuentas-alumnos/preparar', authenticateSession, requireAdmi
                     if (e.config) return res.status(409).json({ error: e.message, hechos });
                 }
             }
-            if (enWeb) await ponerPasswordProvisional(u.user_id, password);
-            hechos.push({ ...fila, password, web: enWeb, google, errorGoogle });
+            const conserva = enWeb && u.entro_web && !u.requires_password_change;
+            const web = enWeb && !conserva;
+            if (web) await ponerPasswordProvisional(u.user_id, password);
+            hechos.push({ ...fila, password, web, conserva, google, errorGoogle });
         }
         res.json({ hechos });
     } catch (err) {
